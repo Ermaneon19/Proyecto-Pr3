@@ -4,6 +4,7 @@
 #include "game_data.h"
 #include "mesh_util.h"
 #include "player.h"
+#include "screens.h"
 #include "ui_util.h"
 #include "util.h"
 
@@ -399,9 +400,17 @@ void Hud::build_pause() {
 	resume->set_name("Resume");
 	resume->connect("pressed", callable_mp(this, &Hud::on_resume_pressed));
 	v->add_child(resume);
+	Button *shop = ui::button("Armería");
+	shop->connect("pressed", callable_mp(this, &Hud::on_shop_pressed));
+	v->add_child(shop);
 	Button *menu = ui::button(U8("Menú Principal"));
 	menu->connect("pressed", callable_mp(this, &Hud::on_menu_pressed));
 	v->add_child(menu);
+
+	shop_screen = memnew(ShopScreen);
+	shop_screen->set_embedded(this);
+	root->add_child(shop_screen);
+	shop_screen->set_visible(false);
 }
 
 void Hud::show_pause(bool visible) {
@@ -420,6 +429,11 @@ void Hud::on_resume_pressed() {
 	}
 }
 
+void Hud::on_shop_pressed() {
+	pause_layer->set_visible(false);
+	shop_screen->set_visible(true);
+}
+
 void Hud::on_menu_pressed() {
 	game->quit_to_menu();
 }
@@ -430,6 +444,11 @@ void Hud::_unhandled_input(const Ref<InputEvent> &event) {
 		return;
 	}
 	if (event->is_action_pressed("pause")) {
+		if (shop_screen != nullptr && shop_screen->is_visible()) {
+			shop_screen->close_embedded();
+			get_viewport()->set_input_as_handled();
+			return;
+		}
 		if (game->state == Game::PLAYING || game->state == Game::PAUSED) {
 			game->toggle_pause();
 			get_viewport()->set_input_as_handled();

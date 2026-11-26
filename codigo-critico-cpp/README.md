@@ -30,19 +30,29 @@ Requisitos (ya instalados en este WSL): `scons`, `g++` y `g++-mingw-w64-x86-64-p
 
 | Escena | Clase C++ | Qué hace |
 |---|---|---|
-| `scenes/main_menu.tscn` | `MainMenu` | Inicio: **Iniciar Juego**, **Ver Ranking**, Armería, **Salir** |
-| `scenes/register.tscn` | `RegisterScreen` | Campo de texto para nombre, equipo o alias |
+| `scenes/main_menu.tscn` | `MainMenu` | Inicio: **Crear partida**, **Cargar partida**, ranking |
+| `scenes/register.tscn` | `RegisterScreen` | Crea una partida con nombre o alias propio |
+| `scenes/load_game.tscn` | `LoadGameScreen` | Carga o elimina una partida guardada |
 | `scenes/game.tscn` | `Game` | La partida |
 | `scenes/game_over.tscn` | `GameOverScreen` | Fin del juego, puntaje total, **Reintentar** / **Menú Principal** |
 | `scenes/ranking.tscn` | `RankingScreen` | Los 10 mejores: nombre + puntaje |
-| `scenes/shop.tscn` | `ShopScreen` | Armería: mejoras permanentes con núcleos |
+| `scenes/shop.tscn` | `ShopScreen` | Armería: mejoras de la partida activa, desde el menú de pausa |
 
 Al morir, `Game::on_player_died()` llama a `GameData::add_run_result()`, que empareja
 el nombre registrado con el puntaje final, lo inserta ordenado en el ranking y lo
-guarda en `user://ranking.json` (los núcleos y mejoras van en `user://save.json`).
+guarda en `user://ranking.json`, compartido por todas las partidas. Los núcleos,
+mejoras, récords e historial personal se guardan por separado en
+`user://save_slot_<id>.json`; `user://save_slots.json` mantiene el listado de partidas.
+El ranking solo conserva la mejor partida de cada jugador; al eliminar una partida
+también se elimina su entrada del ranking. Las posiciones mantienen el orden por
+puntaje, tiempo, nivel y bajas.
+El guardado anterior `user://save.json` se migra automáticamente a una partida.
 El ranking usa `merge_sort` de DeSiGNAR al cargar, ordenando por puntaje, tiempo,
 nivel y bajas. Las estadísticas históricas por jugador se indexan con
 `HashMap<std::string, size_t>` y se muestran en la pantalla de ranking.
+Al crear una partida con un nombre ya guardado (sin distinguir mayúsculas),
+se pide confirmación antes de reiniciar ese progreso; cancelar conserva la partida
+y sobrescribir no elimina sus resultados del ranking compartido.
 
 **Puntaje** = bajas × 10 + élites × 150 + segundos × 2 + (nivel − 1) × 25.
 
@@ -74,7 +84,7 @@ Insecto (básico), **avispa** (rápida y frágil), **escarabajo** (lento y blind
 | `batch.h/.cpp` | Dibujo por lotes con MultiMesh |
 | `player.h/.cpp` | Soldado: modelo, animación, vida, escudo, impulso |
 | `hud.h/.cpp` | Interfaz en partida, subida de nivel y pausa |
-| `screens.h/.cpp` | Menú, registro, game over, ranking y armería |
+| `screens.h/.cpp` | Menú, creación/carga de partidas, game over, ranking y armería |
 | `game_data.h/.cpp` | Guardado, mejoras permanentes, ranking, teclas |
 | `ui_util.h/.cpp` | Tema y piezas de interfaz compartidas |
 | `mesh_util.h/.cpp` | Primitivas y materiales |

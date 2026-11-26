@@ -1,6 +1,7 @@
 #include "screens.h"
 
 #include "game_data.h"
+#include "hud.h"
 #include "ui_util.h"
 #include "util.h"
 
@@ -21,10 +22,10 @@ namespace cc {
 
 const char *SCENE_MENU = "res://scenes/main_menu.tscn";
 const char *SCENE_REGISTER = "res://scenes/register.tscn";
+const char *SCENE_LOAD_GAME = "res://scenes/load_game.tscn";
 const char *SCENE_GAME = "res://scenes/game.tscn";
 const char *SCENE_GAME_OVER = "res://scenes/game_over.tscn";
 const char *SCENE_RANKING = "res://scenes/ranking.tscn";
-const char *SCENE_SHOP = "res://scenes/shop.tscn";
 
 // ---------------------------------------------------------------- base
 bool ScreenBase::in_editor() const {
@@ -45,14 +46,14 @@ void ScreenBase::go_menu() {
 void ScreenBase::go_register() {
 	go_to(SCENE_REGISTER);
 }
+void ScreenBase::go_load_game() {
+	go_to(SCENE_LOAD_GAME);
+}
 void ScreenBase::go_game() {
 	go_to(SCENE_GAME);
 }
 void ScreenBase::go_ranking() {
 	go_to(SCENE_RANKING);
-}
-void ScreenBase::go_shop() {
-	go_to(SCENE_SHOP);
 }
 
 void ScreenBase::_unhandled_input(const Ref<InputEvent> &event) {
@@ -75,17 +76,17 @@ void MainMenu::_ready() {
 	v->add_child(ui::label(U8("Arena survivor incremental  ·  3D"), 17, ui::MUTED, true));
 	v->add_child(memnew(HSeparator));
 
-	Button *start = ui::button("Iniciar Juego", 26, Vector2(0, 62));
+	Button *start = ui::button("Crear partida", 26, Vector2(0, 56));
 	start->connect("pressed", callable_mp(static_cast<ScreenBase *>(this), &ScreenBase::go_register));
 	v->add_child(start);
+
+	Button *load = ui::button("Cargar partida");
+	load->connect("pressed", callable_mp(static_cast<ScreenBase *>(this), &ScreenBase::go_load_game));
+	v->add_child(load);
 
 	Button *ranking = ui::button("Ver Ranking");
 	ranking->connect("pressed", callable_mp(static_cast<ScreenBase *>(this), &ScreenBase::go_ranking));
 	v->add_child(ranking);
-
-	Button *shop = ui::button(U8("Armería  (") + String::num_int64(gd.cores) + U8(" núcleos)"));
-	shop->connect("pressed", callable_mp(static_cast<ScreenBase *>(this), &ScreenBase::go_shop));
-	v->add_child(shop);
 
 	Button *quit = ui::button("Salir");
 	quit->connect("pressed", callable_mp(this, &MainMenu::on_quit));
@@ -105,6 +106,82 @@ void MainMenu::on_quit() {
 	get_tree()->quit();
 }
 
+// ---------------------------------------------------------------- cargar partida
+void LoadGameScreen::_ready() {
+	if (in_editor()) {
+		return;
+	}
+	GameData::setup_input();
+	back_scene = SCENE_MENU;
+	GameData &gd = GameData::get();
+	VBoxContainer *v = ui::screen_panel(this, 560, 10);
+
+	v->add_child(ui::label("CARGAR PARTIDA", 42, ui::AMBER, true));
+	v->add_child(ui::label("Elige un progreso guardado", 16, ui::MUTED, true));
+	v->add_child(memnew(HSeparator));
+	error_label = ui::label(" ", 15, ui::RED, true);
+	v->add_child(error_label);
+
+	delete_dialog = memnew(ConfirmationDialog);
+	delete_dialog->set_title("Eliminar partida");
+	delete_dialog->set_ok_button_text("Eliminar");
+	delete_dialog->set_cancel_button_text("Cancelar");
+	delete_dialog->connect("confirmed", callable_mp(this, &LoadGameScreen::on_delete_confirmed));
+	add_child(delete_dialog);
+
+	Button *first_save = nullptr;
+	if (gd.save_slots.empty()) {
+		v->add_child(ui::label("No hay partidas guardadas.\nCrea una partida para comenzar.", 18, ui::MUTED, true));
+	} else {
+		for (const SaveSlot &slot : gd.save_slots) {
+			HBoxContainer *row = memnew(HBoxContainer);
+			row->add_theme_constant_override("separation", 8);
+			String label = slot.name + U8("  ·  Partida ") + slot.id;
+			Button *load = ui::button(label, 22, Vector2(0, 54));
+			load->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+			load->connect("pressed", callable_mp(this, &LoadGameScreen::on_load).bind(slot.id));
+			row->add_child(load);
+
+			Button *remove = ui::button("Eliminar", 16, Vector2(112, 54));
+			remove->connect("pressed", callable_mp(this, &LoadGameScreen::on_delete_pressed).bind(slot.id, slot.name));
+			row->add_child(remove);
+			v->add_child(row);
+			if (first_save == nullptr) {
+				first_save = load;
+			}
+		}
+	}
+
+	Button *back = ui::button("Volver");
+	back->connect("pressed", callable_mp(static_cast<ScreenBase *>(this), &ScreenBase::go_menu));
+	v->add_child(back);
+	(first_save != nullptr ? first_save : back)->grab_focus();
+}
+
+void LoadGameScreen::on_load(const String &id) {
+	if (GameData::get().load_save_slot(id)) {
+		go_game();
+	} else if (error_label != nullptr) {
+		error_label->set_text("No se pudo cargar esa partida.");
+	}
+}
+
+void LoadGameScreen::on_delete_pressed(const String &id, const String &name) {
+	pending_delete_id = id;
+	delete_dialog->set_text(
+			U8("Se eliminará el progreso de «") + name +
+			U8("» y su mejor resultado del ranking compartido. Esta acción no se puede deshacer.\n\n¿Deseas continuar?"));
+	delete_dialog->popup_centered();
+}
+
+void LoadGameScreen::on_delete_confirmed() {
+	if (GameData::get().delete_save_slot(pending_delete_id)) {
+		go_to(SCENE_LOAD_GAME);
+	} else if (error_label != nullptr) {
+		error_label->set_text("No se pudo eliminar la partida.");
+	}
+}
+
 // ---------------------------------------------------------------- pantalla de registro
 void RegisterScreen::_ready() {
 	if (in_editor()) {
@@ -114,8 +191,8 @@ void RegisterScreen::_ready() {
 	back_scene = SCENE_MENU;
 	VBoxContainer *v = ui::screen_panel(this, 560, 12);
 
-	v->add_child(ui::label("REGISTRO", 42, ui::AMBER, true));
-	v->add_child(ui::label(U8("Escribe tu nombre, equipo o alias.\nTus puntos quedarán asociados a él en el ranking."), 16, ui::MUTED, true));
+	v->add_child(ui::label("CREAR PARTIDA", 42, ui::AMBER, true));
+	v->add_child(ui::label(U8("Escribe un nombre o alias para esta partida.\nSu progreso se guardará por separado."), 16, ui::MUTED, true));
 
 	name_edit = memnew(LineEdit);
 	name_edit->set_placeholder("Nombre, equipo o alias");
@@ -123,7 +200,7 @@ void RegisterScreen::_ready() {
 	name_edit->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_CENTER);
 	name_edit->set_custom_minimum_size(Vector2(0, 58));
 	name_edit->add_theme_font_size_override("font_size", 26);
-	name_edit->set_text(GameData::get().player_name);
+	name_edit->set_text("");
 	name_edit->connect("text_submitted", callable_mp(this, &RegisterScreen::on_submitted));
 	v->add_child(name_edit);
 
@@ -133,6 +210,13 @@ void RegisterScreen::_ready() {
 	Button *start = ui::button("Comenzar", 26, Vector2(0, 60));
 	start->connect("pressed", callable_mp(this, &RegisterScreen::on_start));
 	v->add_child(start);
+
+	overwrite_dialog = memnew(ConfirmationDialog);
+	overwrite_dialog->set_title("Sobrescribir partida");
+	overwrite_dialog->set_ok_button_text("Sobrescribir");
+	overwrite_dialog->set_cancel_button_text("Cancelar");
+	overwrite_dialog->connect("confirmed", callable_mp(this, &RegisterScreen::on_overwrite_confirmed));
+	add_child(overwrite_dialog);
 
 	Button *back = ui::button("Volver");
 	back->connect("pressed", callable_mp(static_cast<ScreenBase *>(this), &ScreenBase::go_menu));
@@ -154,9 +238,26 @@ void RegisterScreen::on_start() {
 		return;
 	}
 	GameData &gd = GameData::get();
-	gd.player_name = name;
-	gd.save_game(); // recuerda el ultimo nombre usado
-	go_game();
+	if (gd.has_save_slot_name(name)) {
+		pending_name = name;
+		overwrite_dialog->set_text(
+				U8("Ya existe una partida con este nombre. Si continúas, se borrará su progreso y comenzarás desde cero.\n\n¿Deseas sobrescribirla?"));
+		overwrite_dialog->popup_centered();
+		return;
+	}
+	if (gd.create_save_slot(name)) {
+		go_game();
+	} else {
+		error_label->set_text("No se pudo crear la partida.");
+	}
+}
+
+void RegisterScreen::on_overwrite_confirmed() {
+	if (GameData::get().overwrite_save_slot(pending_name)) {
+		go_game();
+	} else {
+		error_label->set_text("No se pudo sobrescribir la partida.");
+	}
 }
 
 // ---------------------------------------------------------------- pantalla de game over
@@ -180,7 +281,7 @@ void GameOverScreen::_ready() {
 	if (r.valid) {
 		String stats = U8("Tiempo ") + GameData::format_time(r.time) + U8("   ·   ") + String::num_int64(r.kills) + U8(" bajas   ·   Nivel ") + String::num_int64(r.level);
 		v->add_child(ui::label(stats, 18, Color(1, 1, 1), true));
-		String rank = U8("Posición en el ranking: #") + String::num_int64(r.rank);
+		String rank = U8("Tu mejor posición en el ranking: #") + String::num_int64(r.rank);
 		if (r.rank == 1) {
 			rank += U8("   ¡NUEVO RÉCORD!");
 		}
@@ -216,6 +317,7 @@ void RankingScreen::_ready() {
 
 	v->add_child(ui::label("RANKING", 44, ui::AMBER, true));
 	v->add_child(ui::label("Los 10 mejores puntajes", 15, ui::MUTED, true));
+	// DeSiGNAR: find_player_stats consulta el HashMap construido en GameData.
 	if (const PlayerStats *stats = gd.find_player_stats(gd.player_name)) {
 		v->add_child(ui::label(
 				U8("Tus partidas: ") + String::num_int64(stats->games_played) +
@@ -298,9 +400,23 @@ void ShopScreen::_ready() {
 		return;
 	}
 	GameData::setup_input();
-	back_scene = SCENE_MENU;
+	if (parent_hud == nullptr) {
+		back_scene = SCENE_MENU;
+	}
 	content = ui::screen_panel(this, 680, 8);
 	refresh(-1);
+}
+
+void ShopScreen::set_embedded(Hud *p_parent_hud) {
+	parent_hud = p_parent_hud;
+}
+
+void ShopScreen::close_embedded() {
+	if (parent_hud == nullptr) {
+		return;
+	}
+	set_visible(false);
+	parent_hud->show_pause(true);
 }
 
 void ShopScreen::refresh(int focus_id) {
@@ -312,7 +428,7 @@ void ShopScreen::refresh(int focus_id) {
 	const GameData &gd = GameData::get();
 
 	content->add_child(ui::label(U8("ARMERÍA"), 40, ui::AMBER, true));
-	content->add_child(ui::label(U8("Mejoras permanentes: se conservan entre partidas"), 15, ui::MUTED, true));
+	content->add_child(ui::label(U8("Mejoras permanentes de esta partida"), 15, ui::MUTED, true));
 	content->add_child(ui::label(U8("NÚCLEOS DISPONIBLES:  ") + String::num_int64(gd.cores), 24, Color(1.0f, 0.85f, 0.2f), true));
 	content->add_child(memnew(HSeparator));
 
@@ -345,10 +461,18 @@ void ShopScreen::refresh(int focus_id) {
 	}
 
 	content->add_child(memnew(HSeparator));
-	Button *back = ui::button(U8("Menú Principal"));
-	back->connect("pressed", callable_mp(static_cast<ScreenBase *>(this), &ScreenBase::go_menu));
+	Button *back = ui::button(parent_hud != nullptr ? U8("Volver a la pausa") : U8("Menú Principal"));
+	back->connect("pressed", callable_mp(this, &ShopScreen::on_back_pressed));
 	content->add_child(back);
 	(to_focus != nullptr ? to_focus : back)->grab_focus();
+}
+
+void ShopScreen::on_back_pressed() {
+	if (parent_hud != nullptr) {
+		close_embedded();
+	} else {
+		go_menu();
+	}
 }
 
 void ShopScreen::on_buy(int id) {

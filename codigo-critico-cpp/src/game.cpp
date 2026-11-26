@@ -423,6 +423,7 @@ void Game::_ready() {
 		autoplay = true;
 		autoplay_god = OS::get_singleton()->get_environment("CC_AUTOPLAY") == "god";
 	}
+	// DeSiGNAR: activa el QuadTree por defecto; "grid" conserva el indice anterior.
 	use_quadtree = OS::get_singleton()->get_environment("CC_SPATIAL_INDEX") != "grid";
 	const bool demo_magnet = autoplay;
 
@@ -587,6 +588,7 @@ void Game::_process(double p_delta) {
 
 	if (state == PLAYING) {
 		run_time += delta;
+		// DeSiGNAR: reconstruye el indice QuadTree o el grid segun CC_SPATIAL_INDEX.
 		rebuild_spatial_index();
 		update_player(delta);
 		update_weapons(delta);
@@ -1608,6 +1610,7 @@ void Game::rebuild_spatial_index() {
 		const float center_z = (min_z + max_z) * 0.5f;
 		const float half_dimension = std::max({ (max_x - min_x) * 0.5f,
 				(max_z - min_z) * 0.5f, 0.5f }) + 0.01f;
+		// DeSiGNAR: crea el QuadTree y registra cada enemigo vivo como punto espacial.
 		using EnemyTree = Designar::QuadTree<EnemySpatialPoint>;
 		EnemyTree::Boundary boundary(EnemySpatialPoint(center_x, center_z), half_dimension);
 		enemy_tree = std::make_unique<EnemyTree>(boundary);

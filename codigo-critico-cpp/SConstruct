@@ -8,6 +8,7 @@
 
 env = SConscript("godot-cpp/SConstruct")
 
+# DeSiGNAR: agrega los headers y el codigo hash necesario a la compilacion.
 env.Append(CPPPATH=["src/", "DeSiGNAR/include/"])
 project_env = env.Clone()
 project_env.Append(CXXFLAGS=["-fexceptions"])

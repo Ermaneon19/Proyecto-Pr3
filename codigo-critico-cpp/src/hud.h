@@ -13,6 +13,7 @@
 namespace cc {
 
 class Game;
+class ShopScreen;
 
 class Hud : public godot::CanvasLayer {
 	GDCLASS(Hud, godot::CanvasLayer)
@@ -52,6 +53,7 @@ private:
 	godot::Control *levelup_layer = nullptr;
 	godot::VBoxContainer *levelup_box = nullptr;
 	godot::Control *pause_layer = nullptr;
+	ShopScreen *shop_screen = nullptr;
 	godot::Ref<godot::ShaderMaterial> vignette;
 
 	float toast_time = 0.0f;
@@ -68,6 +70,7 @@ private:
 
 	void on_card_pressed(int index);
 	void on_resume_pressed();
+	void on_shop_pressed();
 	void on_menu_pressed();
 };
 

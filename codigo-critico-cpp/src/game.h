@@ -7,6 +7,7 @@
 
 #include "batch.h"
 
+// DeSiGNAR: punto 2D y estructura espacial QuadTree para buscar enemigos cercanos.
 #include <point2D.hpp>
 #include <quadtree.hpp>
 
@@ -83,6 +84,7 @@ struct Enemy {
 };
 
 struct EnemySpatialPoint : Designar::GenPoint2D<Designar::real_t> {
+	// DeSiGNAR: adapta la posicion del enemigo al punto usado por QuadTree.
 	using Base = Designar::GenPoint2D<Designar::real_t>;
 	int enemy_index = -1;
 
@@ -255,6 +257,7 @@ private:
 	static constexpr float CELL = 2.0f;
 	std::vector<int> cell_head;
 	std::vector<int> cell_next;
+	// DeSiGNAR: indice espacial alternativo al grid; reemplaza el recorrido completo de enemigos.
 	std::unique_ptr<Designar::QuadTree<EnemySpatialPoint>> enemy_tree;
 	bool use_quadtree = true;
 	float grid_x0 = 0.0f, grid_z0 = 0.0f;
@@ -316,6 +319,7 @@ private:
 			if (!enemy_tree) {
 				return;
 			}
+			// DeSiGNAR: consulta circular del QuadTree y resultado en DynArray.
 			using EnemyTree = Designar::QuadTree<EnemySpatialPoint>;
 			EnemyTree::Boundary range(EnemySpatialPoint(pos.x, pos.z), r);
 			Designar::DynArray<EnemySpatialPoint> found = enemy_tree->query_range(range);

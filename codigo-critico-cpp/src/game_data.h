@@ -4,6 +4,7 @@
 
 #include <godot_cpp/variant/string.hpp>
 
+// DeSiGNAR: HashMap usado para buscar rapidamente las estadisticas por nombre.
 #include <map.hpp>
 
 #include <cstddef>
@@ -57,6 +58,11 @@ struct PlayerStats {
 	int total_kills = 0;
 };
 
+struct SaveSlot {
+	godot::String id;
+	godot::String name;
+};
+
 class GameData {
 public:
 	static const MetaUpgradeDef UPGRADES[M_COUNT];
@@ -74,6 +80,9 @@ public:
 	RunResult last_run;
 	std::vector<RankEntry> ranking; // ordenado de mayor a menor puntaje
 	std::vector<PlayerStats> player_stats;
+	std::vector<SaveSlot> save_slots;
+	godot::String active_save_id;
+	// DeSiGNAR: nombre normalizado -> indice dentro de player_stats.
 	Designar::HashMap<std::string, size_t> player_stats_index;
 
 	int get_level(int id) const { return levels[id]; }
@@ -85,6 +94,11 @@ public:
 	// Empareja el nombre registrado con el puntaje final y lo guarda en el ranking.
 	void add_run_result(int score, int earned, float time_s, int kills, int level);
 	const PlayerStats *find_player_stats(const godot::String &name) const;
+	bool has_save_slot_name(const godot::String &name) const;
+	bool create_save_slot(const godot::String &name);
+	bool overwrite_save_slot(const godot::String &name);
+	bool load_save_slot(const godot::String &id);
+	bool delete_save_slot(const godot::String &id);
 
 	void save_game() const;
 	void save_ranking() const;
@@ -93,7 +107,10 @@ public:
 	static godot::String format_time(float seconds);
 
 private:
-	void load_game();
+	void reset_progress();
+	void save_save_slots() const;
+	void load_save_slots();
+	bool load_game(const godot::String &path);
 	void load_ranking();
 };
 
