@@ -56,16 +56,6 @@ static void sort_ranking(std::vector<RankEntry> &ranking) {
 	}
 }
 
-const MetaUpgradeDef GameData::UPGRADES[M_COUNT] = {
-	{ "damage", "Munición perforante", "+10% daño", 15, 20 },
-	{ "fire_rate", "Cargador rápido", "+8% cadencia de fuego", 15, 15 },
-	{ "max_hp", "Blindaje pesado", "+20 vida máxima", 10, 20 },
-	{ "speed", "Servomotores", "+5% velocidad", 12, 10 },
-	{ "magnet", "Imán de núcleos", "+15% radio de recolección", 8, 10 },
-	{ "greed", "Contrato de minería", "+10% núcleos obtenidos", 25, 20 },
-	{ "regen", "Estimulantes", "+0.3 vida por segundo", 30, 10 },
-};
-
 GameData &GameData::get() {
 	static GameData instance;
 	static bool loaded = false;
@@ -102,13 +92,7 @@ GameData &GameData::get() {
 	return instance;
 }
 
-int GameData::get_cost(int id) const {
-	return int(std::round(UPGRADES[id].base_cost * std::pow(1.6, double(levels[id]))));
-}
-
 void GameData::reset_progress() {
-	cores = 0;
-	std::fill(levels, levels + M_COUNT, 0);
 	best_time = 0.0f;
 	best_kills = 0;
 	best_score = 0;
@@ -202,6 +186,7 @@ bool GameData::load_save_slot(const String &id) {
 		return false;
 	}
 	active_save_id = selected->id;
+	save_game();
 	save_save_slots();
 	return true;
 }
@@ -248,26 +233,7 @@ bool GameData::delete_save_slot(const String &id) {
 	return true;
 }
 
-bool GameData::is_maxed(int id) const {
-	return levels[id] >= UPGRADES[id].max;
-}
-
-bool GameData::can_buy(int id) const {
-	return !is_maxed(id) && cores >= get_cost(id);
-}
-
-bool GameData::buy(int id) {
-	if (!can_buy(id)) {
-		return false;
-	}
-	cores -= get_cost(id);
-	levels[id] += 1;
-	save_game();
-	return true;
-}
-
-void GameData::add_run_result(int score, int earned, float time_s, int kills, int level) {
-	cores += earned;
+void GameData::add_run_result(int score, int unspent_cores, float time_s, int kills, int level) {
 	best_time = std::max(best_time, time_s);
 	best_kills = std::max(best_kills, kills);
 	best_score = std::max(best_score, score);
@@ -275,7 +241,7 @@ void GameData::add_run_result(int score, int earned, float time_s, int kills, in
 	RankEntry e;
 	e.name = player_name.strip_edges();
 	if (e.name.is_empty()) {
-		e.name = U8("Anónimo");
+		e.name = "Anonimo";
 	}
 	e.score = score;
 	e.kills = kills;
@@ -327,7 +293,7 @@ void GameData::add_run_result(int score, int earned, float time_s, int kills, in
 	last_run.score = score;
 	last_run.kills = kills;
 	last_run.level = level;
-	last_run.earned = earned;
+	last_run.unspent_cores = unspent_cores;
 	last_run.time = time_s;
 	last_run.rank = int(pos) + 1;
 
@@ -353,13 +319,7 @@ void GameData::save_game() const {
 	if (f.is_null()) {
 		return;
 	}
-	Dictionary lv;
-	for (int i = 0; i < M_COUNT; i++) {
-		lv[String(UPGRADES[i].id)] = levels[i];
-	}
 	Dictionary d;
-	d["cores"] = cores;
-	d["levels"] = lv;
 	d["best_time"] = best_time;
 	d["best_kills"] = best_kills;
 	d["best_score"] = best_score;
@@ -390,19 +350,10 @@ bool GameData::load_game(const String &path) {
 		return false;
 	}
 	Dictionary d = data;
-	cores = int(d.get("cores", 0));
 	best_time = float(d.get("best_time", 0.0));
 	best_kills = int(d.get("best_kills", 0));
 	best_score = int(d.get("best_score", 0));
 	player_name = String(d.get("last_name", ""));
-	Variant lvv = d.get("levels", Dictionary());
-	if (lvv.get_type() == Variant::DICTIONARY) {
-		Dictionary lv = lvv;
-		for (int i = 0; i < M_COUNT; i++) {
-			int v = int(lv.get(String(UPGRADES[i].id), 0));
-			levels[i] = std::clamp(v, 0, UPGRADES[i].max);
-		}
-	}
 	Variant stats_value = d.get("player_stats", Array());
 	if (stats_value.get_type() == Variant::ARRAY) {
 		Array stats = stats_value;

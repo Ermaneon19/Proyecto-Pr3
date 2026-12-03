@@ -1,4 +1,4 @@
-// Pantallas del juego (nodos Control): inicio, registro, game over, ranking y armeria.
+// Pantallas del juego (nodos Control): inicio, registro, game over y ranking.
 // Cada una es la raiz de su propia escena en res://scenes/.
 #pragma once
 
@@ -113,26 +113,6 @@ public:
 
 protected:
 	static void _bind_methods() {}
-};
-
-// Armeria: mejoras permanentes que se compran con nucleos (parte incremental).
-class ShopScreen : public ScreenBase {
-	GDCLASS(ShopScreen, ScreenBase)
-
-public:
-	void _ready() override;
-	void set_embedded(Hud *parent_hud);
-	void close_embedded();
-
-protected:
-	static void _bind_methods() {}
-
-private:
-	godot::VBoxContainer *content = nullptr;
-	Hud *parent_hud = nullptr;
-	void refresh(int focus_id);
-	void on_buy(int id);
-	void on_back_pressed();
 };
 
 } // namespace cc

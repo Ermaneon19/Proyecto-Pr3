@@ -1,5 +1,5 @@
-// Datos persistentes: moneda, mejoras permanentes, jugador registrado y ranking.
-// Es la parte "incremental": lo que ganas en cada partida se queda para la siguiente.
+// Datos persistentes: jugador registrado, progreso y ranking.
+// Las mejoras del árbol pertenecen a la partida activa y no se guardan.
 #pragma once
 
 #include <godot_cpp/variant/string.hpp>
@@ -12,25 +12,6 @@
 #include <string>
 
 namespace cc {
-
-enum MetaUpgrade {
-	M_DAMAGE,
-	M_FIRE_RATE,
-	M_MAX_HP,
-	M_SPEED,
-	M_MAGNET,
-	M_GREED,
-	M_REGEN,
-	M_COUNT
-};
-
-struct MetaUpgradeDef {
-	const char *id;
-	const char *name;
-	const char *desc;
-	int base_cost;
-	int max;
-};
 
 struct RankEntry {
 	godot::String name;
@@ -46,7 +27,7 @@ struct RunResult {
 	int score = 0;
 	int kills = 0;
 	int level = 1;
-	int earned = 0;
+	int unspent_cores = 0;
 	int rank = 0; // posicion (1 = primero) en el ranking
 	float time = 0.0f;
 };
@@ -65,13 +46,10 @@ struct SaveSlot {
 
 class GameData {
 public:
-	static const MetaUpgradeDef UPGRADES[M_COUNT];
 	static const int MAX_RANKING = 50;
 
 	static GameData &get(); // carga perezosa desde user://
 
-	int cores = 0;
-	int levels[M_COUNT] = {};
 	float best_time = 0.0f;
 	int best_kills = 0;
 	int best_score = 0;
@@ -85,14 +63,8 @@ public:
 	// DeSiGNAR: nombre normalizado -> indice dentro de player_stats.
 	Designar::HashMap<std::string, size_t> player_stats_index;
 
-	int get_level(int id) const { return levels[id]; }
-	int get_cost(int id) const;
-	bool is_maxed(int id) const;
-	bool can_buy(int id) const;
-	bool buy(int id);
-
 	// Empareja el nombre registrado con el puntaje final y lo guarda en el ranking.
-	void add_run_result(int score, int earned, float time_s, int kills, int level);
+	void add_run_result(int score, int unspent_cores, float time_s, int kills, int level);
 	const PlayerStats *find_player_stats(const godot::String &name) const;
 	bool has_save_slot_name(const godot::String &name) const;
 	bool create_save_slot(const godot::String &name);

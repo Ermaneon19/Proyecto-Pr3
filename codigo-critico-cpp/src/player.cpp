@@ -1,6 +1,5 @@
 #include "player.h"
 
-#include "game_data.h"
 #include "mesh_util.h"
 #include "util.h"
 
@@ -12,14 +11,13 @@ using namespace godot;
 namespace cc {
 
 void Player::apply_meta() {
-	const GameData &gd = GameData::get();
-	damage = 10.0f * (1.0f + 0.10f * gd.get_level(M_DAMAGE));
-	fire_interval = 0.45f / (1.0f + 0.08f * gd.get_level(M_FIRE_RATE));
-	max_hp = 100.0f + 20.0f * gd.get_level(M_MAX_HP);
-	speed = 7.0f * (1.0f + 0.05f * gd.get_level(M_SPEED));
-	magnet_radius = 3.0f * (1.0f + 0.15f * gd.get_level(M_MAGNET));
-	core_mult = 1.0f + 0.10f * gd.get_level(M_GREED);
-	regen = 0.3f * gd.get_level(M_REGEN);
+	damage = 10.0f;
+	fire_interval = 0.45f;
+	max_hp = 100.0f;
+	speed = 7.0f;
+	magnet_radius = 3.0f;
+	core_mult = 1.0f;
+	regen = 0.0f;
 	hp = max_hp;
 }
 
@@ -102,6 +100,7 @@ bool Player::take_damage(float amount) {
 	if (!alive || dash_time > 0.0f) {
 		return false; // invulnerable durante el impulso
 	}
+	amount *= 1.0f - damage_reduction;
 	shield_delay = 4.0f;
 	if (shield > 0.0f) {
 		float absorbed = std::min(shield, amount);

@@ -11,11 +11,12 @@ class Player : public godot::Node3D {
 	GDCLASS(Player, godot::Node3D)
 
 public:
-	// --- Estadisticas (base + mejoras permanentes de GameData) ---
+	// --- Estadisticas base; las mejoras de la partida se aplican en Game ---
 	float max_hp = 100.0f;
 	float hp = 100.0f;
 	float speed = 7.0f;
 	float damage = 10.0f;
+	float damage_reduction = 0.0f;
 	float fire_interval = 0.45f;
 	int projectiles = 1;
 	int pierce = 0;

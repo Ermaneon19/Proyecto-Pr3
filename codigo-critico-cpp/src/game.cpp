@@ -18,6 +18,7 @@
 #include <godot_cpp/classes/scene_tree.hpp>
 #include <godot_cpp/classes/time.hpp>
 #include <godot_cpp/classes/world_environment.hpp>
+#include <godot_cpp/variant/utility_functions.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -30,21 +31,45 @@ namespace cc {
 static const Vector3 CAM_OFFSET(0, 15, 10);
 
 const UpgradeDef Game::UPGRADES[U_COUNT] = {
-	{ "Calibre mayor", "+20% daño de todas las armas", 99, false },
+	{ "Calibre mayor", "+20% dano de todas las armas", 99, false },
 	{ "Gatillo ligero", "+15% cadencia del rifle", 10, false },
-	{ "Ráfaga", "+1 proyectil por disparo", 5, false },
-	{ "Perforación", "Las balas atraviesan +1 enemigo", 5, false },
-	{ "Munición crítica", "+10% probabilidad de crítico (daño x2)", 5, false },
+	{ "Rafaga", "+1 proyectil por disparo", 5, false },
+	{ "Perforacion", "Las balas atraviesan +1 enemigo", 5, false },
+	{ "Municion critica", "+10% probabilidad de critico (dano x2)", 5, false },
 	{ "Servo-piernas", "+10% velocidad", 5, false },
-	{ "Placas de blindaje", "+25 vida máxima", 99, false },
-	{ "Imán", "+30% radio de recolección", 5, false },
-	{ "Bombardeo orbital", "Explosiones desde la órbita", 8, true },
+	{ "Placas de blindaje", "+25 vida maxima", 99, false },
+	{ "Iman", "+30% radio de recoleccion", 5, false },
+	{ "Bombardeo orbital", "Explosiones desde la orbita", 8, true },
 	{ "Drones de escolta", "+1 dron que gira a tu alrededor", 6, true },
-	{ "Pulso de choque", "Onda que daña y empuja a los enemigos cercanos", 6, true },
+	{ "Pulso de choque", "Onda que dana y empuja a los enemigos cercanos", 6, true },
 	{ "Rayo en cadena", "Descarga que salta de enemigo en enemigo", 6, true },
 	{ "Misiles buscadores", "Misiles que persiguen y explotan", 6, true },
-	{ "Escudo de energía", "Barrera que absorbe daño y se recarga sola", 5, true },
-	{ "Botiquín", "Recupera 50% de vida", 99, false },
+	{ "Escudo de energia", "Barrera que absorbe dano y se recarga sola", 5, true },
+	{ "Botiquin", "Recupera 50% de vida", 99, false },
+};
+
+const SkillDef Game::SKILLS[S_COUNT] = {
+	{ "Calibracion del rifle", "+15% dano por nivel, pero -2% vida maxima por nivel", SK_ARMAMENT, -1, 2, 2, 0 },
+	{ "Afinidad: calibre pesado", "+65% dano, pero dispara 15% mas lento", SK_ARMAMENT, SK_RIFLE_BASE, 6, 1, 1 },
+	{ "Afinidad: rafaga", "+2 proyectiles y 20% mas cadencia, pero -12% dano", SK_ARMAMENT, SK_RIFLE_BASE, 6, 1, 1 },
+	{ "Municion perforante", "+1 enemigo atravesado, pero -3% dano por nivel", SK_ARMAMENT, SK_HEAVY_CALIBER, 7, 2, 0 },
+	{ "Bombardeo orbital", "Desbloquea explosiones orbitales, pero -2% velocidad", SK_ARMAMENT, SK_BURST_FIRE, 8, 1, 0 },
+	{ "Estructura reforzada", "+25 vida maxima por nivel, pero -2% velocidad por nivel", SK_CHASSIS, -1, 2, 2, 0 },
+	{ "Afinidad: bastion", "+60% vida maxima, pero -10% velocidad", SK_CHASSIS, SK_FRAME_BASE, 6, 1, 2 },
+	{ "Afinidad: movilidad", "+35% velocidad, pero -8% vida maxima", SK_CHASSIS, SK_FRAME_BASE, 6, 1, 2 },
+	{ "Escudo de energia", "Desbloquea un escudo, pero -5% cadencia", SK_CHASSIS, SK_TANK_FRAME, 8, 1, 0 },
+	{ "Recoleccion magnetica", "+20% radio por nivel, pero -2% dano por nivel", SK_SYSTEMS, -1, 2, 2, 0 },
+	{ "Afinidad: regeneracion", "+1 vida/s, pero -3% vida maxima", SK_SYSTEMS, SK_CORE_BASE, 6, 1, 3 },
+	{ "Afinidad: extractor", "+50% nucleos, pero -5% vida maxima", SK_SYSTEMS, SK_CORE_BASE, 6, 1, 3 },
+	{ "Pulso de choque", "Desbloquea una onda que empuja y dana, pero -2% velocidad", SK_SYSTEMS, SK_REGENERATOR, 8, 1, 0 },
+	{ "Drones de escolta", "Desbloquea drones de ataque, pero -2% dano", SK_SYSTEMS, SK_EXTRACTOR, 8, 1, 0 },
+	{ "Rayo en cadena", "Desbloquea una descarga entre enemigos, pero -2% vida maxima", SK_SYSTEMS, SK_EXTRACTOR, 9, 1, 0 },
+	{ "Afinidad: precision", "+15% probabilidad de critico, pero -8% cadencia", SK_ARMAMENT, SK_RIFLE_BASE, 7, 1, 1 },
+	{ "Municion de precision", "+8% probabilidad de critico por nivel, pero -2% dano por nivel", SK_ARMAMENT, SK_PRECISION_AFFINITY, 8, 2, 0 },
+	{ "Afinidad: armadura reactiva", "+10% reduccion de dano, pero -5% velocidad", SK_CHASSIS, SK_FRAME_BASE, 7, 1, 2 },
+	{ "Placas de absorcion", "+5% reduccion de dano por nivel, pero -2% vida maxima por nivel", SK_CHASSIS, SK_REACTIVE_ARMOR, 8, 2, 0 },
+	{ "Red de misiles", "Desbloquea misiles buscadores, pero -3% vida maxima", SK_SYSTEMS, SK_CORE_BASE, 7, 1, 3 },
+	{ "Carga de misiles", "+1 nivel de misiles, pero -2% velocidad por nivel", SK_SYSTEMS, SK_MISSILE_NETWORK, 8, 2, 0 },
 };
 
 // ---------------------------------------------------------------- shaders de los lotes
@@ -410,6 +435,219 @@ static void ensure_models() {
 	build_insect(g_models[MODEL_ELITE], true);
 }
 
+Game::~Game() {
+	Designar::MTreeNode<int>::destroy_tree(skill_tree_root);
+}
+
+void Game::build_skill_tree() {
+	skill_tree_root = new Designar::MTreeNode<int>(-10);
+	auto *armament = new Designar::MTreeNode<int>(-1);
+	auto *chassis = new Designar::MTreeNode<int>(-2);
+	auto *systems = new Designar::MTreeNode<int>(-3);
+	skill_tree_root->append_child(armament);
+	skill_tree_root->append_child(chassis);
+	skill_tree_root->append_child(systems);
+
+	for (int id = 0; id < S_COUNT; id++) {
+		const SkillDef &def = SKILLS[id];
+		Designar::MTreeNode<int> *parent = def.parent < 0
+				? (def.category == SK_ARMAMENT ? armament : def.category == SK_CHASSIS ? chassis : systems)
+				: find_skill_node(def.parent);
+		if (parent == nullptr) {
+			UtilityFunctions::push_error(vformat("Nodo padre invalido en el arbol de mejoras: %d", id));
+			continue;
+		}
+		parent->append_child(new Designar::MTreeNode<int>(id));
+	}
+}
+
+Designar::MTreeNode<int> *Game::find_skill_node(int id) const {
+	if (skill_tree_root == nullptr) {
+		return nullptr;
+	}
+	std::vector<Designar::MTreeNode<int> *> pending{ skill_tree_root };
+	while (!pending.empty()) {
+		Designar::MTreeNode<int> *node = pending.back();
+		pending.pop_back();
+		if (node->get_key() == id) {
+			return node;
+		}
+		for (auto *child = node->get_first_child(); child != nullptr; child = child->get_right_sibling()) {
+			pending.push_back(child);
+		}
+	}
+	return nullptr;
+}
+
+void Game::collect_skill_options(const Designar::MTreeNode<int> *node) {
+	for (auto *child = node->get_first_child(); child != nullptr; child = child->get_right_sibling()) {
+		const int id = child->get_key();
+		if (id < 0 || id >= S_COUNT) {
+			collect_skill_options(child);
+			continue;
+		}
+		const SkillDef &def = SKILLS[id];
+		bool branch_taken = false;
+		if (def.exclusive_group != 0) {
+			for (int other = 0; other < S_COUNT; other++) {
+				if (other != id && SKILLS[other].exclusive_group == def.exclusive_group && skill_levels[other] > 0) {
+					branch_taken = true;
+					break;
+				}
+			}
+		}
+		if (branch_taken) {
+			continue;
+		}
+		if (skill_levels[id] < def.max) {
+			skill_options.push_back(id);
+		} else {
+			collect_skill_options(child);
+		}
+	}
+}
+
+bool Game::skill_branch_closed(int id) const {
+	if (id < 0 || id >= S_COUNT || SKILLS[id].exclusive_group == 0) {
+		return false;
+	}
+	const int group = SKILLS[id].exclusive_group;
+	for (int other = 0; other < S_COUNT; other++) {
+		if (other != id && SKILLS[other].exclusive_group == group && skill_levels[other] > 0) {
+			return true;
+		}
+	}
+	return false;
+}
+
+bool Game::skill_unlocked(int id) const {
+	if (id < 0 || id >= S_COUNT || skill_branch_closed(id)) {
+		return false;
+	}
+	const int parent = SKILLS[id].parent;
+	if (parent < 0) {
+		return true;
+	}
+	return skill_unlocked(parent) && skill_levels[parent] >= SKILLS[parent].max;
+}
+
+bool Game::can_purchase_skill(int id) const {
+	return id >= 0 && id < S_COUNT && skill_unlocked(id) &&
+			skill_levels[id] < SKILLS[id].max && available_cores() >= SKILLS[id].cost;
+}
+
+void Game::purchase_skill(int id) {
+	if (!can_purchase_skill(id)) {
+		return;
+	}
+	run_cores -= SKILLS[id].cost;
+	skill_levels[id]++;
+	apply_skill(id);
+}
+
+void Game::apply_skill(int id) {
+	switch (id) {
+		case SK_RIFLE_BASE:
+			player->damage *= 1.15f;
+			player->max_hp *= 0.98f;
+			player->hp = std::min(player->hp, player->max_hp);
+			break;
+		case SK_HEAVY_CALIBER:
+			player->damage *= 1.65f;
+			player->fire_interval *= 1.18f;
+			break;
+		case SK_BURST_FIRE:
+			player->damage *= 0.88f;
+			player->fire_interval *= 0.83f;
+			player->projectiles += 2;
+			break;
+		case SK_PIERCING:
+			taken[U_PIERCE]++;
+			player->damage *= 0.97f;
+			break;
+		case SK_ORBITAL:
+			taken[U_STRIKE] = 1;
+			player->speed *= 0.98f;
+			break;
+		case SK_FRAME_BASE:
+			player->max_hp += 25.0f;
+			player->heal(25.0f);
+			player->speed *= 0.98f;
+			break;
+		case SK_TANK_FRAME:
+			player->max_hp *= 1.6f;
+			player->speed *= 0.9f;
+			player->hp = std::min(player->hp, player->max_hp);
+			break;
+		case SK_MOBILITY_FRAME:
+			player->speed *= 1.35f;
+			player->max_hp *= 0.92f;
+			player->hp = std::min(player->hp, player->max_hp);
+			break;
+		case SK_ENERGY_SHIELD:
+			taken[U_SHIELD] = 1;
+			player->shield_max = 25.0f;
+			player->shield = player->shield_max;
+			player->fire_interval *= 1.05f;
+			break;
+		case SK_CORE_BASE:
+			player->magnet_radius *= 1.2f;
+			player->damage *= 0.98f;
+			break;
+		case SK_REGENERATOR:
+			player->regen += 1.0f;
+			player->max_hp = std::max(1.0f, player->max_hp * 0.97f);
+			player->hp = std::min(player->hp, player->max_hp);
+			break;
+		case SK_EXTRACTOR:
+			player->core_mult *= 1.5f;
+			player->max_hp *= 0.95f;
+			player->hp = std::min(player->hp, player->max_hp);
+			break;
+		case SK_SHOCKWAVE:
+			taken[U_NOVA] = 1;
+			player->speed *= 0.98f;
+			break;
+		case SK_DRONES:
+			taken[U_DRONES] = 1;
+			player->damage *= 0.98f;
+			break;
+		case SK_CHAIN_LIGHTNING:
+			taken[U_CHAIN] = 1;
+			player->max_hp = std::max(1.0f, player->max_hp * 0.98f);
+			player->hp = std::min(player->hp, player->max_hp);
+			break;
+		case SK_PRECISION_AFFINITY:
+			player->crit_chance += 0.15f;
+			player->fire_interval *= 1.09f;
+			break;
+		case SK_PRECISION_AMMO:
+			player->crit_chance += 0.08f;
+			player->damage *= 0.98f;
+			break;
+		case SK_REACTIVE_ARMOR:
+			player->damage_reduction = std::min(0.5f, player->damage_reduction + 0.10f);
+			player->speed *= 0.95f;
+			break;
+		case SK_ABSORPTION_PLATES:
+			player->damage_reduction = std::min(0.5f, player->damage_reduction + 0.05f);
+			player->max_hp *= 0.98f;
+			player->hp = std::min(player->hp, player->max_hp);
+			break;
+		case SK_MISSILE_NETWORK:
+			taken[U_MISSILE] = 1;
+			player->max_hp *= 0.97f;
+			player->hp = std::min(player->hp, player->max_hp);
+			break;
+		case SK_MISSILE_PAYLOAD:
+			taken[U_MISSILE]++;
+			player->speed *= 0.98f;
+			break;
+		case S_COUNT:
+			break;
+	}
+}
+
 // ---------------------------------------------------------------- inicio
 void Game::_ready() {
 	if (Engine::get_singleton()->is_editor_hint()) {
@@ -426,6 +664,9 @@ void Game::_ready() {
 	// DeSiGNAR: activa el QuadTree por defecto; "grid" conserva el indice anterior.
 	use_quadtree = OS::get_singleton()->get_environment("CC_SPATIAL_INDEX") != "grid";
 	const bool demo_magnet = autoplay;
+	build_skill_tree();
+	unlocked_variants.clear();
+	unlocked_variants.insert(EV_NORMAL);
 
 	enemies.reserve(MAX_ENEMIES + 8);
 	bullets.reserve(256);
@@ -591,16 +832,36 @@ void Game::_process(double p_delta) {
 		// DeSiGNAR: reconstruye el indice QuadTree o el grid segun CC_SPATIAL_INDEX.
 		rebuild_spatial_index();
 		update_player(delta);
-		update_weapons(delta);
-		update_spawning(delta);
-		update_enemies(delta);
-		update_bullets(delta);
-		update_missiles(delta);
-		update_shots(delta);
-		update_strikes(delta);
-		update_jars(delta);
-		update_pickups(delta);
-		remove_dead();
+		if (state == PLAYING) {
+			update_spawning(delta);
+			update_breach();
+		}
+		if (state == PLAYING) {
+			update_weapons(delta);
+			update_enemies(delta);
+			update_bullets(delta);
+			update_missiles(delta);
+			update_shots(delta);
+			update_strikes(delta);
+			update_jars(delta);
+			update_pickups(delta);
+			remove_dead();
+		}
+	} else if (state == BOSS) {
+		rebuild_spatial_index();
+		update_player(delta);
+		if (!boss_failed) {
+			update_weapons(delta);
+			update_enemies(delta);
+			update_bullets(delta);
+			update_missiles(delta);
+			update_shots(delta);
+			update_strikes(delta);
+			remove_dead();
+		}
+		if (boss_defeated || boss_failed) {
+			finish_boss(boss_defeated);
+		}
 	} else if (state == DEAD) {
 		player->animate(Vector3(), false, Vector3(), delta);
 		for (Enemy &e : enemies) {
@@ -641,6 +902,8 @@ void Game::update_player(float delta) {
 	Vector2 v = in->get_vector("move_left", "move_right", "move_up", "move_down");
 	Vector3 dir(v.x, 0, v.y);
 	Vector3 pos = player->get_position();
+	Vector3 dash_trail_start;
+	bool add_dash_trail = false;
 	if (autoplay) {
 		// Camina en circulos; pasado el primer minuto sin "god" se queda quieto para probar el final.
 		dir = (autoplay_god || run_time < 60.0f) ? Vector3(std::cos(run_time * 0.5f), 0, std::sin(run_time * 0.5f)) : Vector3();
@@ -662,11 +925,21 @@ void Game::update_player(float delta) {
 		dash_trail_timer -= delta;
 		if (dash_trail_timer <= 0.0f) {
 			dash_trail_timer = 0.02f;
-			Vector3 back = before - player->dash_dir * 0.9f;
-			add_fx(FX_BEAM, back + Vector3(0, 1.1f, 0), pos + Vector3(0, 1.1f, 0), Color(0.3f, 0.85f, 1.0f, 0.7f), 0.25f, 0.5f, 0.0f, 2.5f);
+			dash_trail_start = before - player->dash_dir * 0.9f;
+			add_dash_trail = true;
 		}
 	} else {
 		pos += dir * (player->speed * delta);
+	}
+	if (state == BOSS) {
+		const float limit = BOSS_ARENA_HALF_EXTENT - BOSS_ARENA_WALL_THICKNESS * 0.5f - 0.45f;
+		const Vector3 relative = pos - boss_arena_pos;
+		pos.x = boss_arena_pos.x + std::clamp(relative.x, -limit, limit);
+		pos.z = boss_arena_pos.z + std::clamp(relative.z, -limit, limit);
+	}
+	if (add_dash_trail) {
+		add_fx(FX_BEAM, dash_trail_start + Vector3(0, 1.1f, 0), pos + Vector3(0, 1.1f, 0),
+				Color(0.3f, 0.85f, 1.0f, 0.7f), 0.25f, 0.5f, 0.0f, 2.5f);
 	}
 	player->set_position(pos);
 
@@ -888,6 +1161,7 @@ void Game::add_fx(uint8_t kind, const Vector3 &a, const Vector3 &b, const Color 
 
 // ---------------------------------------------------------------- oleadas
 void Game::update_spawning(float delta) {
+	unlock_enemy_variants();
 	float minutes = run_time / 60.0f;
 	spawn_timer -= delta;
 	if (spawn_timer <= 0.0f) {
@@ -902,14 +1176,133 @@ void Game::update_spawning(float delta) {
 	if (run_time >= next_elite) {
 		next_elite += 60.0f;
 		spawn_enemy(true, minutes);
-		hud->toast(U8("¡Se acerca un insecto élite!"));
+		hud->toast("Se acerca un insecto elite!");
 	}
 }
 
-void Game::spawn_enemy(bool elite, float minutes) {
+void Game::unlock_enemy_variants() {
+	static const int thresholds[] = { 250, 500, 750 };
+	static const char *names[] = { "Veloz", "Blindado", "Demoledor" };
+	const int current_score = score();
+	for (int i = 0; i < 3; i++) {
+		const int variant = i + 1;
+		if (current_score >= thresholds[i] && unlocked_variants.search(variant) == nullptr) {
+			unlocked_variants.insert(variant);
+			hud->toast(vformat("Variante desbloqueada: %s!", names[i]));
+		}
+	}
+}
+
+int Game::choose_enemy_variant() {
+	if (unlocked_variants.is_empty()) {
+		return EV_NORMAL;
+	}
+	int total_weight = 0;
+	for (Designar::nat_t i = 0; i < unlocked_variants.size(); i++) {
+		const int variant = unlocked_variants.select(i);
+		total_weight += variant == EV_NORMAL ? 6 : 2;
+	}
+	int roll = irand(total_weight);
+	for (Designar::nat_t i = 0; i < unlocked_variants.size(); i++) {
+		const int variant = unlocked_variants.select(i);
+		const int weight = variant == EV_NORMAL ? 6 : 2;
+		if (roll < weight) {
+			return variant;
+		}
+		roll -= weight;
+	}
+	return EV_NORMAL;
+}
+
+void Game::update_breach() {
+	if (!breach_open && !breach_resolved && score() >= 1000) {
+		const Vector3 origin = player->get_position();
+		bool found = false;
+		for (int i = 0; i < 24 && !found; i++) {
+			const float angle = float(i) * TAU / 8.0f;
+			const float distance = 9.0f + float(i / 8) * 4.0f;
+			Vector3 candidate = origin + Vector3(std::cos(angle) * distance, 0, std::sin(angle) * distance);
+			bool occupied = false;
+			query(candidate, 3.0f, [&](int enemy_index) {
+				if (enemies[enemy_index].alive && dist2_xz(enemies[enemy_index].pos, candidate) < 9.0f) {
+					occupied = true;
+				}
+			});
+			if (!occupied) {
+				breach_pos = candidate;
+				found = true;
+			}
+		}
+		if (!found) {
+			breach_pos = origin + Vector3(12.0f, 0, 0);
+		}
+		breach_open = true;
+		hud->toast("Brecha abierta! Entra para enfrentar al guardian.");
+		add_fx(FX_RING, breach_pos, breach_pos, Color(0.7f, 0.25f, 1.0f, 0.8f), 1.2f, 0.4f, 4.0f, 5.0f);
+	}
+	if (breach_open && (autoplay || dist2_xz(player->get_position(), breach_pos) < 2.5f * 2.5f)) {
+		enter_breach();
+	}
+}
+
+void Game::enter_breach() {
+	if (!breach_open || boss_active) {
+		return;
+	}
+	boss_active = true;
+	boss_defeated = false;
+	boss_failed = false;
+	state = BOSS;
+	arena_return_pos = player->get_position();
+	arena_enemies = std::move(enemies);
+	enemies.clear();
+	boss_arena_pos = arena_return_pos + Vector3(2500.0f, 0, 2500.0f);
+	player->set_position(boss_arena_pos);
+	camera->set_position(boss_arena_pos + CAM_OFFSET);
+	bullets.clear();
+	missiles.clear();
+	shots.clear();
+	strikes.clear();
+	target_index = -1;
+	spawn_enemy(true, run_time / 60.0f, true);
+	hud->toast("Derrota al guardian de la brecha!");
+}
+
+void Game::finish_boss(bool won) {
+	if (!boss_active) {
+		return;
+	}
+	enemies.clear();
+	enemies = std::move(arena_enemies);
+	player->set_position(arena_return_pos);
+	camera->set_position(arena_return_pos + CAM_OFFSET);
+	player->alive = true;
+	if (won) {
+		run_cores += 100.0f;
+		hud->toast("Jefe derrotado! +100 nucleos.");
+	} else {
+		run_cores = 0.0f;
+		player->hp = player->max_hp * 0.5f;
+		hud->toast("Has perdido los nucleos de esta partida. Regresas con 50% de vida.");
+	}
+	bullets.clear();
+	missiles.clear();
+	shots.clear();
+	strikes.clear();
+	breach_open = false;
+	breach_resolved = true;
+	boss_active = false;
+	boss_defeated = false;
+	boss_failed = false;
+	target_index = -1;
+	state = PLAYING;
+}
+
+void Game::spawn_enemy(bool elite, float minutes, bool boss) {
 	Enemy e;
 	e.id = next_enemy_id++;
 	e.elite = elite;
+	e.boss = boss;
 	float hp_mult = 1.0f + minutes * 0.4f;
 	float speed = std::min(5.6f, 2.8f + minutes * 0.25f) * frange(0.9f, 1.1f);
 
@@ -968,11 +1361,43 @@ void Game::spawn_enemy(bool elite, float minutes) {
 		e.scale = 1.9f;
 		e.xp = 10.0f;
 	}
+	if (boss) {
+		e.max_hp = 900.0f + score() * 0.4f;
+		e.speed = 2.8f;
+		e.radius = 1.45f;
+		e.contact_dps = 26.0f;
+		e.scale = 2.7f;
+		e.xp = 0.0f;
+	}
+	e.variant = uint8_t(choose_enemy_variant());
+	switch (e.variant) {
+		case EV_FAST:
+			e.max_hp *= 0.55f;
+			e.speed *= 1.65f;
+			e.radius *= 0.9f;
+			e.scale *= 0.82f;
+			break;
+		case EV_TANK:
+			e.max_hp *= 2.2f;
+			e.speed *= 0.62f;
+			e.radius *= 1.2f;
+			e.scale *= 1.25f;
+			break;
+		case EV_HEAVY:
+			e.contact_dps *= 2.0f;
+			e.damage_mult = 2.0f;
+			break;
+		default:
+			break;
+	}
 	e.hp = e.max_hp;
 	e.t = frand() * 10.0f;
 	float a = frand() * TAU;
 	float r = frange(22.0f, 27.0f);
 	e.pos = player->get_position() + Vector3(std::cos(a) * r, 0, std::sin(a) * r);
+	if (boss) {
+		e.pos = player->get_position() + Vector3(0, 0, -9.0f);
+	}
 	e.pos.y = 0;
 	e.yaw = std::atan2(std::cos(a), std::sin(a));
 	enemies.push_back(e);
@@ -1020,7 +1445,7 @@ void Game::update_enemies(float delta) {
 				EnemyShot s;
 				s.pos = e.pos + Vector3(0, 0.9f, 0) + dir * 0.8f;
 				s.vel = dir * 9.0f;
-				s.damage = 8.0f + minutes * 1.5f;
+				s.damage = (8.0f + minutes * 1.5f) * e.damage_mult;
 				shots.push_back(s);
 			}
 		}
@@ -1049,6 +1474,11 @@ void Game::update_enemies(float delta) {
 		}
 
 		e.pos += (move * e.speed + push * 4.0f + e.knock) * delta;
+		if (state == BOSS && e.boss) {
+			const float limit = BOSS_ARENA_HALF_EXTENT - BOSS_ARENA_WALL_THICKNESS * 0.5f - e.radius - 0.15f;
+			e.pos.x = std::clamp(e.pos.x, boss_arena_pos.x - limit, boss_arena_pos.x + limit);
+			e.pos.z = std::clamp(e.pos.z, boss_arena_pos.z - limit, boss_arena_pos.z + limit);
+		}
 		e.knock *= std::max(0.0f, 1.0f - 6.0f * delta);
 
 		if (dist > 0.01f) {
@@ -1078,6 +1508,14 @@ void Game::damage_enemy(int index, float amount, bool crit) {
 	e.alive = false;
 	kills++;
 	Vector3 pos = e.pos;
+	if (e.boss) {
+		elite_kills++;
+		boss_defeated = true;
+		shake = 1.0f;
+		add_fx(FX_RING, pos, pos, Color(0.7f, 0.3f, 1.0f, 0.8f), 0.8f, 0.5f, 9.0f, 5.0f);
+		add_fx(FX_SPHERE, pos + Vector3(0, 1.0f, 0), pos, Color(0.85f, 0.45f, 1.0f, 0.75f), 0.8f, 0.5f, 5.0f, 5.0f);
+		return;
+	}
 	if (e.elite) {
 		elite_kills++;
 		spawn_pickup(pos, PK_XP, 10.0f);
@@ -1358,7 +1796,12 @@ void Game::collect(const Pickup &p) {
 		return;
 	}
 	if (p.core) {
-		run_cores += p.value * player->core_mult;
+		const float core_gain = p.value * player->core_mult;
+		run_cores += core_gain;
+		const String gain_text = std::floor(core_gain) == core_gain
+				? String::num_int64(int(core_gain))
+				: String::num_real(core_gain, false);
+		hud->toast(vformat("+%s NUCLEOS", gain_text));
 		return;
 	}
 	xp += p.value;
@@ -1373,47 +1816,41 @@ void Game::collect(const Pickup &p) {
 	}
 }
 
+int Game::available_cores() const {
+	return int(std::floor(run_cores));
+}
+
 void Game::open_levelup() {
-	levelup_options.clear();
-	for (int i = 0; i < U_COUNT; i++) {
-		if (i != U_HEAL && taken[i] < UPGRADES[i].max) {
-			levelup_options.push_back(i);
-		}
-	}
-	// Barajar (Fisher-Yates) y quedarse con 3.
-	for (int i = int(levelup_options.size()) - 1; i > 0; i--) {
-		std::swap(levelup_options[i], levelup_options[irand(i + 1)]);
-	}
-	if (levelup_options.size() > 3) {
-		levelup_options.resize(3);
-	}
-	if (levelup_options.empty()) {
-		levelup_options.push_back(U_HEAL);
-	}
+	skill_options.clear();
+	collect_skill_options(skill_tree_root);
 	state = LEVELUP;
 	if (autoplay) {
-		// Demo: prioriza las habilidades para que se vean todas.
-		int pick = 0;
-		for (int i = 0; i < int(levelup_options.size()); i++) {
-			if (UPGRADES[levelup_options[i]].ability) {
-				pick = i;
-				break;
+		for (int i = 0; i < int(skill_options.size()); i++) {
+			if (can_purchase_skill(skill_options[i])) {
+				choose_skill(i);
+				return;
 			}
 		}
-		choose_upgrade(pick);
+		skip_levelup();
 		return;
 	}
 	get_tree()->set_pause(true);
 	hud->show_levelup();
 }
 
-void Game::choose_upgrade(int option_index) {
-	if (state != LEVELUP || option_index < 0 || option_index >= int(levelup_options.size())) {
+void Game::choose_skill(int option_index) {
+	if (state != LEVELUP || option_index < 0 || option_index >= int(skill_options.size())) {
 		return;
 	}
-	int id = levelup_options[option_index];
-	taken[id]++;
-	apply_upgrade(id);
+	const int id = skill_options[option_index];
+	if (!can_purchase_skill(id)) {
+		return;
+	}
+	purchase_skill(id);
+	if (!autoplay) {
+		open_levelup();
+		return;
+	}
 	pending_levels--;
 	hud->hide_levelup();
 	get_tree()->set_pause(false);
@@ -1423,42 +1860,16 @@ void Game::choose_upgrade(int option_index) {
 	}
 }
 
-void Game::apply_upgrade(int id) {
-	switch (id) {
-		case U_DMG:
-			player->damage *= 1.2f;
-			break;
-		case U_RATE:
-			player->fire_interval /= 1.15f;
-			break;
-		case U_MULTI:
-			player->projectiles += 1;
-			break;
-		case U_PIERCE:
-			player->pierce += 1;
-			break;
-		case U_CRIT:
-			player->crit_chance += 0.10f;
-			break;
-		case U_SPEED:
-			player->speed *= 1.1f;
-			break;
-		case U_HP:
-			player->max_hp += 25.0f;
-			player->heal(25.0f);
-			break;
-		case U_MAGNET:
-			player->magnet_radius *= 1.3f;
-			break;
-		case U_SHIELD:
-			player->shield_max = 25.0f * taken[U_SHIELD];
-			player->shield = player->shield_max;
-			break;
-		case U_HEAL:
-			player->heal(player->max_hp * 0.5f);
-			break;
-		default:
-			break; // las habilidades leen su nivel de taken[]
+void Game::skip_levelup() {
+	if (state != LEVELUP || pending_levels <= 0) {
+		return;
+	}
+	pending_levels--;
+	hud->hide_levelup();
+	get_tree()->set_pause(false);
+	state = PLAYING;
+	if (pending_levels > 0) {
+		open_levelup();
 	}
 }
 
@@ -1468,13 +1879,18 @@ int Game::score() const {
 }
 
 void Game::on_player_died() {
+	if (state == BOSS) {
+		boss_failed = true;
+		return;
+	}
 	if (state == DEAD) {
 		return;
 	}
 	state = DEAD;
-	int earned = int(std::floor(run_cores)) + kills / 25;
+	const int unspent_cores = int(std::floor(run_cores));
 	// Aqui se empareja el nombre registrado con el puntaje final.
-	GameData::get().add_run_result(score(), earned, run_time, kills, level);
+	GameData::get().add_run_result(score(), unspent_cores, run_time, kills, level);
+	run_cores = 0.0f;
 	shake = 1.0f;
 	dead_timer = 1.6f;
 	Vector3 c = player->get_position() + Vector3(0, 1, 0);
@@ -1483,12 +1899,13 @@ void Game::on_player_died() {
 }
 
 void Game::toggle_pause() {
-	if (state == PLAYING) {
+	if (state == PLAYING || state == BOSS) {
+		paused_state = state;
 		state = PAUSED;
 		get_tree()->set_pause(true);
 		hud->show_pause(true);
 	} else if (state == PAUSED) {
-		state = PLAYING;
+		state = paused_state;
 		get_tree()->set_pause(false);
 		hud->show_pause(false);
 	}
@@ -1693,6 +2110,20 @@ void Game::render_enemy(const Enemy &e) {
 	const std::vector<Part> &model = g_models[e.elite ? MODEL_ELITE : e.type];
 	float grow = std::min(1.0f, e.age / 0.3f); // aparece creciendo
 	float s = e.scale * 0.7f * grow;
+	Color tint(1.0f, 1.0f, 1.0f);
+	switch (e.variant) {
+		case EV_FAST:
+			tint = Color(0.55f, 0.9f, 1.0f);
+			break;
+		case EV_TANK:
+			tint = Color(1.0f, 0.55f, 0.2f);
+			break;
+		case EV_HEAVY:
+			tint = Color(1.0f, 0.22f, 0.18f);
+			break;
+		default:
+			break;
+	}
 
 	Basis rb(Vector3(0, 1, 0), e.yaw);
 	rb.rows[0] *= s;
@@ -1706,6 +2137,7 @@ void Game::render_enemy(const Enemy &e) {
 	float flash = e.flash > 0.0f ? 1.0f : 0.0f;
 
 	for (const Part &p : model) {
+		const Color part_color = p.color * tint;
 		Transform3D w;
 		switch (p.anim) {
 			case A_NONE:
@@ -1729,16 +2161,16 @@ void Game::render_enemy(const Enemy &e) {
 		}
 		switch (p.batch) {
 			case B_SPHERE:
-				lit_sphere.add(w, p.color, flash, p.emis, p.metal, 1.0f);
+				lit_sphere.add(w, part_color, flash, p.emis, p.metal, 1.0f);
 				break;
 			case B_BOX:
-				lit_box.add(w, p.color, flash, p.emis, p.metal, 1.0f);
+				lit_box.add(w, part_color, flash, p.emis, p.metal, 1.0f);
 				break;
 			case B_CONE:
-				lit_cone.add(w, p.color, flash, p.emis, p.metal, 1.0f);
+				lit_cone.add(w, part_color, flash, p.emis, p.metal, 1.0f);
 				break;
 			default:
-				add_box.add(w, p.color, 0.0f, p.emis);
+				add_box.add(w, part_color, 0.0f, p.emis);
 				break;
 		}
 	}
@@ -1755,6 +2187,78 @@ void Game::render_enemy(const Enemy &e) {
 	}
 }
 
+void Game::render_breach() {
+	if (!breach_open || state == BOSS) {
+		return;
+	}
+	const float pulse = 1.0f + std::sin(run_time * 4.0f) * 0.08f;
+	for (int i = 0; i < 16; i++) {
+		const float angle = float(i) * TAU / 16.0f;
+		Vector3 pos = breach_pos + Vector3(std::cos(angle) * 0.9f, 1.3f + std::sin(angle) * 1.4f, 0);
+		const float size = (i % 2 == 0 ? 0.22f : 0.14f) * pulse;
+		add_sphere.add(make_xf(pos, Vector3(), Vector3(size, size, size)), Color(0.58f, 0.25f, 1.0f, 0.95f), 0.0f, 5.0f);
+	}
+	const float radius = 2.2f * pulse;
+	mix_disc.add(Transform3D(Basis(Vector3(radius, 0, 0), Vector3(0, 0.02f, 0), Vector3(0, 0, radius)),
+			Vector3(breach_pos.x, 0.04f, breach_pos.z)), Color(0.35f, 0.08f, 0.7f, 0.45f));
+}
+
+void Game::render_boss_arena() {
+	if (state != BOSS) {
+		return;
+	}
+
+	const float half = BOSS_ARENA_HALF_EXTENT;
+	const float wall_y = BOSS_ARENA_WALL_HEIGHT * 0.5f;
+	const float side_length = half * 2.0f;
+	const float wall_inner_edge = half - BOSS_ARENA_WALL_THICKNESS * 0.5f;
+	const Color wall_color(0.12f, 0.08f, 0.2f);
+	const Color edge_color(0.25f, 0.75f, 1.0f, 0.85f);
+
+	lit_box.add(make_xf(boss_arena_pos + Vector3(0, wall_y, -half), Vector3(),
+			Vector3(side_length, BOSS_ARENA_WALL_HEIGHT, BOSS_ARENA_WALL_THICKNESS)),
+			wall_color, 0.0f, 0.3f, 0.45f, 0.35f);
+	lit_box.add(make_xf(boss_arena_pos + Vector3(0, wall_y, half), Vector3(),
+			Vector3(side_length, BOSS_ARENA_WALL_HEIGHT, BOSS_ARENA_WALL_THICKNESS)),
+			wall_color, 0.0f, 0.3f, 0.45f, 0.35f);
+	lit_box.add(make_xf(boss_arena_pos + Vector3(-half, wall_y, 0), Vector3(),
+			Vector3(BOSS_ARENA_WALL_THICKNESS, BOSS_ARENA_WALL_HEIGHT, side_length)),
+			wall_color, 0.0f, 0.3f, 0.45f, 0.35f);
+	lit_box.add(make_xf(boss_arena_pos + Vector3(half, wall_y, 0), Vector3(),
+			Vector3(BOSS_ARENA_WALL_THICKNESS, BOSS_ARENA_WALL_HEIGHT, side_length)),
+			wall_color, 0.0f, 0.3f, 0.45f, 0.35f);
+
+	const float rail_y = BOSS_ARENA_WALL_HEIGHT - 0.12f;
+	const float rail_width = 0.16f;
+	add_box.add(make_xf(boss_arena_pos + Vector3(0, rail_y, -wall_inner_edge), Vector3(),
+			Vector3(side_length - BOSS_ARENA_WALL_THICKNESS, rail_width, rail_width)),
+			edge_color, 0.0f, 2.5f);
+	add_box.add(make_xf(boss_arena_pos + Vector3(0, rail_y, wall_inner_edge), Vector3(),
+			Vector3(side_length - BOSS_ARENA_WALL_THICKNESS, rail_width, rail_width)),
+			edge_color, 0.0f, 2.5f);
+	add_box.add(make_xf(boss_arena_pos + Vector3(-wall_inner_edge, rail_y, 0), Vector3(),
+			Vector3(rail_width, rail_width, side_length - BOSS_ARENA_WALL_THICKNESS)),
+			edge_color, 0.0f, 2.5f);
+	add_box.add(make_xf(boss_arena_pos + Vector3(wall_inner_edge, rail_y, 0), Vector3(),
+			Vector3(rail_width, rail_width, side_length - BOSS_ARENA_WALL_THICKNESS)),
+			edge_color, 0.0f, 2.5f);
+
+	const float floor_y = 0.06f;
+	const float floor_width = 0.12f;
+	add_box.add(make_xf(boss_arena_pos + Vector3(0, floor_y, -wall_inner_edge), Vector3(),
+			Vector3(side_length - BOSS_ARENA_WALL_THICKNESS, floor_width, floor_width)),
+			edge_color, 0.0f, 1.6f);
+	add_box.add(make_xf(boss_arena_pos + Vector3(0, floor_y, wall_inner_edge), Vector3(),
+			Vector3(side_length - BOSS_ARENA_WALL_THICKNESS, floor_width, floor_width)),
+			edge_color, 0.0f, 1.6f);
+	add_box.add(make_xf(boss_arena_pos + Vector3(-wall_inner_edge, floor_y, 0), Vector3(),
+			Vector3(floor_width, floor_width, side_length - BOSS_ARENA_WALL_THICKNESS)),
+			edge_color, 0.0f, 1.6f);
+	add_box.add(make_xf(boss_arena_pos + Vector3(wall_inner_edge, floor_y, 0), Vector3(),
+			Vector3(floor_width, floor_width, side_length - BOSS_ARENA_WALL_THICKNESS)),
+			edge_color, 0.0f, 1.6f);
+}
+
 void Game::render() {
 	lit_sphere.begin();
 	lit_box.begin();
@@ -1765,11 +2269,13 @@ void Game::render() {
 	add_cyl.begin();
 	mix_disc.begin();
 
+	render_boss_arena();
 	for (const Enemy &e : enemies) {
 		if (e.alive) {
 			render_enemy(e);
 		}
 	}
+	render_breach();
 
 	// Balas
 	for (const Bullet &b : bullets) {

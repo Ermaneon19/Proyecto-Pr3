@@ -10,6 +10,8 @@
 // DeSiGNAR: punto 2D y estructura espacial QuadTree para buscar enemigos cercanos.
 #include <point2D.hpp>
 #include <quadtree.hpp>
+#include <mtreenode.hpp>
+#include <randomizedtree.hpp>
 
 #include <godot_cpp/classes/camera3d.hpp>
 #include <godot_cpp/classes/label3d.hpp>
@@ -61,6 +63,14 @@ enum EnemyType {
 	E_TYPE_COUNT
 };
 
+enum EnemyVariant {
+	EV_NORMAL,
+	EV_FAST,
+	EV_TANK,
+	EV_HEAVY,
+	EV_COUNT
+};
+
 struct Enemy {
 	godot::Vector3 pos;
 	godot::Vector3 knock;
@@ -70,6 +80,7 @@ struct Enemy {
 	float speed = 3.0f;
 	float radius = 0.5f;
 	float contact_dps = 10.0f;
+	float damage_mult = 1.0f;
 	float scale = 1.0f;
 	float t = 0.0f;
 	float age = 0.0f;
@@ -79,8 +90,51 @@ struct Enemy {
 	float xp = 1.0f;
 	int id = 0;
 	uint8_t type = E_INSECT;
+	uint8_t variant = EV_NORMAL;
 	bool elite = false;
+	bool boss = false;
 	bool alive = true;
+};
+
+enum SkillCategory {
+	SK_ARMAMENT,
+	SK_CHASSIS,
+	SK_SYSTEMS
+};
+
+enum SkillId {
+	SK_RIFLE_BASE,
+	SK_HEAVY_CALIBER,
+	SK_BURST_FIRE,
+	SK_PIERCING,
+	SK_ORBITAL,
+	SK_FRAME_BASE,
+	SK_TANK_FRAME,
+	SK_MOBILITY_FRAME,
+	SK_ENERGY_SHIELD,
+	SK_CORE_BASE,
+	SK_REGENERATOR,
+	SK_EXTRACTOR,
+	SK_SHOCKWAVE,
+	SK_DRONES,
+	SK_CHAIN_LIGHTNING,
+	SK_PRECISION_AFFINITY,
+	SK_PRECISION_AMMO,
+	SK_REACTIVE_ARMOR,
+	SK_ABSORPTION_PLATES,
+	SK_MISSILE_NETWORK,
+	SK_MISSILE_PAYLOAD,
+	S_COUNT
+};
+
+struct SkillDef {
+	const char *title;
+	const char *desc;
+	SkillCategory category;
+	int parent;
+	int cost;
+	int max;
+	int exclusive_group;
 };
 
 struct EnemySpatialPoint : Designar::GenPoint2D<Designar::real_t> {
@@ -176,19 +230,23 @@ public:
 		PLAYING,
 		LEVELUP,
 		PAUSED,
+		BOSS,
 		DEAD,
 	};
 
 	static const UpgradeDef UPGRADES[U_COUNT];
+	static const SkillDef SKILLS[S_COUNT];
 	static const int MAX_ENEMIES = 320;
 
 	void _ready() override;
 	void _process(double delta) override;
+	~Game();
 
 	// --- Estado que lee el HUD ---
 	Player *player = nullptr;
 	godot::Camera3D *camera = nullptr;
 	State state = PLAYING;
+	State paused_state = PLAYING;
 	float run_time = 0.0f;
 	int kills = 0;
 	int elite_kills = 0;
@@ -197,7 +255,8 @@ public:
 	float xp_next = 4.0f;
 	float run_cores = 0.0f;
 	int taken[U_COUNT] = {};
-	std::vector<int> levelup_options;
+	int skill_levels[S_COUNT] = {};
+	std::vector<int> skill_options;
 	float strike_timer = 2.0f, strike_interval = 6.0f;
 	float nova_timer = 2.0f, nova_interval = 5.0f;
 	float chain_timer = 1.5f, chain_interval = 2.6f;
@@ -206,9 +265,14 @@ public:
 	int score() const;
 	int enemy_count() const { return int(enemies.size()); }
 	int rifle_level() const;
+	int available_cores() const;
+	bool skill_unlocked(int id) const;
+	bool skill_branch_closed(int id) const;
+	const Designar::MTreeNode<int> *get_skill_tree() const { return skill_tree_root; }
 
 	// --- Acciones desde el HUD ---
-	void choose_upgrade(int option_index);
+	void choose_skill(int option_index);
+	void skip_levelup();
 	void toggle_pause();
 	void quit_to_menu();
 
@@ -224,6 +288,7 @@ private:
 
 	// entidades
 	std::vector<Enemy> enemies;
+	std::vector<Enemy> arena_enemies;
 	std::vector<Bullet> bullets;
 	std::vector<Missile> missiles;
 	std::vector<EnemyShot> shots;
@@ -245,6 +310,22 @@ private:
 	float next_elite = 60.0f;
 	int pending_levels = 0;
 	float dead_timer = 0.0f;
+	Designar::MTreeNode<int> *skill_tree_root = nullptr;
+
+	static constexpr float BOSS_ARENA_HALF_EXTENT = 20.0f;
+	static constexpr float BOSS_ARENA_WALL_HEIGHT = 4.0f;
+	static constexpr float BOSS_ARENA_WALL_THICKNESS = 1.0f;
+
+	// DeSiGNAR RandTree registra las variantes desbloqueadas; el sorteo ponderado es explícito.
+	Designar::RandomizedTree<int> unlocked_variants;
+	bool breach_open = false;
+	bool breach_resolved = false;
+	bool boss_active = false;
+	bool boss_defeated = false;
+	bool boss_failed = false;
+	godot::Vector3 breach_pos;
+	godot::Vector3 arena_return_pos;
+	godot::Vector3 boss_arena_pos;
 
 	// armas
 	float fire_timer = 0.0f;
@@ -276,6 +357,19 @@ private:
 	void build_world();
 	void build_batches();
 	void init_damage_labels();
+	void build_skill_tree();
+	Designar::MTreeNode<int> *find_skill_node(int id) const;
+	void collect_skill_options(const Designar::MTreeNode<int> *node);
+	bool can_purchase_skill(int id) const;
+	void purchase_skill(int id);
+	void apply_skill(int id);
+	void unlock_enemy_variants();
+	int choose_enemy_variant();
+	void update_breach();
+	void enter_breach();
+	void finish_boss(bool won);
+	void render_boss_arena();
+	void render_breach();
 
 	void update_camera(float delta);
 	void update_player(float delta);
@@ -297,12 +391,11 @@ private:
 	void render();
 	void render_enemy(const Enemy &e);
 
-	void spawn_enemy(bool elite, float minutes);
+	void spawn_enemy(bool elite, float minutes, bool boss = false);
 	void damage_enemy(int index, float amount, bool crit = false);
 	void spawn_pickup(const godot::Vector3 &pos, int kind, float value);
 	void collect(const Pickup &p);
 	void open_levelup();
-	void apply_upgrade(int id);
 	void on_player_died();
 	void explode(const godot::Vector3 &pos, float radius, float dmg, const godot::Color &color);
 	void add_fx(uint8_t kind, const godot::Vector3 &a, const godot::Vector3 &b, const godot::Color &color, float life, float r0, float r1, float energy = 3.0f);

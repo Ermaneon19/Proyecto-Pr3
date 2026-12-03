@@ -72,8 +72,8 @@ void MainMenu::_ready() {
 	GameData &gd = GameData::get();
 	VBoxContainer *v = ui::screen_panel(this, 520, 12);
 
-	v->add_child(ui::label(U8("CÓDIGO CRÍTICO"), 54, ui::AMBER, true));
-	v->add_child(ui::label(U8("Arena survivor incremental  ·  3D"), 17, ui::MUTED, true));
+	v->add_child(ui::label("CODIGO CRITICO", 54, ui::AMBER, true));
+	v->add_child(ui::label("Arena survivor incremental - 3D", 17, ui::MUTED, true));
 	v->add_child(memnew(HSeparator));
 
 	Button *start = ui::button("Crear partida", 26, Vector2(0, 56));
@@ -94,10 +94,10 @@ void MainMenu::_ready() {
 
 	v->add_child(memnew(HSeparator));
 	String record = gd.best_score > 0
-			? U8("Mejor puntaje: ") + String::num_int64(gd.best_score) + U8("  ·  Récord: ") + GameData::format_time(gd.best_time) + U8("  ·  ") + String::num_int64(gd.best_kills) + " bajas"
-			: U8("Sobrevive a la plaga de insectos mecánicos");
+			? String("Mejor puntaje: ") + String::num_int64(gd.best_score) + String(" | Record: ") + GameData::format_time(gd.best_time) + String(" | ") + String::num_int64(gd.best_kills) + String(" bajas")
+			: "Sobrevive a la plaga de insectos mecanicos";
 	v->add_child(ui::label(record, 14, ui::MUTED, true));
-	v->add_child(ui::label(U8("WASD: moverse  ·  ESPACIO: impulso  ·  ESC: pausa  ·  disparo automático"), 13, Color(0.5f, 0.54f, 0.58f), true));
+	v->add_child(ui::label("WASD: moverse - ESPACIO: impulso - ESC: pausa - disparo automatico", 16, ui::MUTED, true));
 
 	start->grab_focus();
 }
@@ -136,7 +136,7 @@ void LoadGameScreen::_ready() {
 		for (const SaveSlot &slot : gd.save_slots) {
 			HBoxContainer *row = memnew(HBoxContainer);
 			row->add_theme_constant_override("separation", 8);
-			String label = slot.name + U8("  ·  Partida ") + slot.id;
+			String label = slot.name + String(" - Partida ") + slot.id;
 			Button *load = ui::button(label, 22, Vector2(0, 54));
 			load->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 			load->connect("pressed", callable_mp(this, &LoadGameScreen::on_load).bind(slot.id));
@@ -169,8 +169,8 @@ void LoadGameScreen::on_load(const String &id) {
 void LoadGameScreen::on_delete_pressed(const String &id, const String &name) {
 	pending_delete_id = id;
 	delete_dialog->set_text(
-			U8("Se eliminará el progreso de «") + name +
-			U8("» y su mejor resultado del ranking compartido. Esta acción no se puede deshacer.\n\n¿Deseas continuar?"));
+			String("Se eliminara el progreso de '") + name +
+			String("' y su mejor resultado del ranking compartido. Esta accion no se puede deshacer.\n\nDeseas continuar?"));
 	delete_dialog->popup_centered();
 }
 
@@ -192,7 +192,7 @@ void RegisterScreen::_ready() {
 	VBoxContainer *v = ui::screen_panel(this, 560, 12);
 
 	v->add_child(ui::label("CREAR PARTIDA", 42, ui::AMBER, true));
-	v->add_child(ui::label(U8("Escribe un nombre o alias para esta partida.\nSu progreso se guardará por separado."), 16, ui::MUTED, true));
+	v->add_child(ui::label("Escribe un nombre o alias para esta partida.\nSu progreso se guardara por separado.", 16, ui::MUTED, true));
 
 	name_edit = memnew(LineEdit);
 	name_edit->set_placeholder("Nombre, equipo o alias");
@@ -241,7 +241,7 @@ void RegisterScreen::on_start() {
 	if (gd.has_save_slot_name(name)) {
 		pending_name = name;
 		overwrite_dialog->set_text(
-				U8("Ya existe una partida con este nombre. Si continúas, se borrará su progreso y comenzarás desde cero.\n\n¿Deseas sobrescribirla?"));
+				"Ya existe una partida con este nombre. Si continuas, se borrara su progreso y comenzaras desde cero.\n\nDeseas sobrescribirla.");
 		overwrite_dialog->popup_centered();
 		return;
 	}
@@ -272,21 +272,21 @@ void GameOverScreen::_ready() {
 
 	v->add_child(ui::label("FIN DEL JUEGO", 52, ui::RED, true));
 	String who = r.valid ? r.name : gd.player_name;
-	v->add_child(ui::label(who.to_upper() + U8(", tu soldado ha caído"), 18, ui::MUTED, true));
+	v->add_child(ui::label(who.to_upper() + String(", tu soldado ha caido"), 18, ui::MUTED, true));
 	v->add_child(memnew(HSeparator));
 
 	v->add_child(ui::label("PUNTAJE TOTAL", 16, ui::MUTED, true));
 	v->add_child(ui::label(String::num_int64(r.score), 76, ui::AMBER, true));
 
 	if (r.valid) {
-		String stats = U8("Tiempo ") + GameData::format_time(r.time) + U8("   ·   ") + String::num_int64(r.kills) + U8(" bajas   ·   Nivel ") + String::num_int64(r.level);
+		String stats = String("Tiempo ") + GameData::format_time(r.time) + String(" | ") + String::num_int64(r.kills) + String(" bajas | Nivel ") + String::num_int64(r.level);
 		v->add_child(ui::label(stats, 18, Color(1, 1, 1), true));
-		String rank = U8("Tu mejor posición en el ranking: #") + String::num_int64(r.rank);
+		String rank = String("Tu mejor posicion en el ranking: #") + String::num_int64(r.rank);
 		if (r.rank == 1) {
-			rank += U8("   ¡NUEVO RÉCORD!");
+			rank += "   NUEVO RECORD!";
 		}
 		v->add_child(ui::label(rank, 20, r.rank <= 3 ? Color(0.4f, 1.0f, 0.5f) : ui::CYAN, true));
-		v->add_child(ui::label(U8("+") + String::num_int64(r.earned) + U8(" núcleos para la Armería"), 16, Color(1.0f, 0.85f, 0.2f), true));
+		v->add_child(ui::label(String::num_int64(r.unspent_cores) + String(" nucleos sin gastar - se pierden al morir"), 16, Color(1.0f, 0.85f, 0.2f), true));
 	}
 	v->add_child(memnew(HSeparator));
 
@@ -298,7 +298,7 @@ void GameOverScreen::_ready() {
 	ranking->connect("pressed", callable_mp(static_cast<ScreenBase *>(this), &ScreenBase::go_ranking));
 	v->add_child(ranking);
 
-	Button *menu = ui::button(U8("Menú Principal"));
+	Button *menu = ui::button("Menu Principal");
 	menu->connect("pressed", callable_mp(static_cast<ScreenBase *>(this), &ScreenBase::go_menu));
 	v->add_child(menu);
 
@@ -320,15 +320,15 @@ void RankingScreen::_ready() {
 	// DeSiGNAR: find_player_stats consulta el HashMap construido en GameData.
 	if (const PlayerStats *stats = gd.find_player_stats(gd.player_name)) {
 		v->add_child(ui::label(
-				U8("Tus partidas: ") + String::num_int64(stats->games_played) +
-						U8("   ·   Récord personal: ") + String::num_int64(stats->best_score) +
-						U8("   ·   Bajas acumuladas: ") + String::num_int64(stats->total_kills),
+				String("Tus partidas: ") + String::num_int64(stats->games_played) +
+								String(" | Record personal: ") + String::num_int64(stats->best_score) +
+								String(" | Bajas acumuladas: ") + String::num_int64(stats->total_kills),
 				16, ui::CYAN, true));
 	}
 	v->add_child(memnew(HSeparator));
 
 	if (gd.ranking.empty()) {
-		v->add_child(ui::label(U8("Todavía no hay partidas registradas.\n¡Sé el primero en aparecer aquí!"), 18, ui::MUTED, true));
+		v->add_child(ui::label("Todavia no hay partidas registradas.\nSe el primero en aparecer aqui!", 18, ui::MUTED, true));
 	} else {
 		GridContainer *grid = memnew(GridContainer);
 		grid->set_columns(6);
@@ -383,102 +383,15 @@ void RankingScreen::_ready() {
 			}
 		}
 		if (highlight >= 10) {
-			v->add_child(ui::label(U8("Tu última partida quedó en la posición #") + String::num_int64(highlight + 1), 15, ui::CYAN, true));
+			v->add_child(ui::label(String("Tu ultima partida quedo en la posicion #") + String::num_int64(highlight + 1), 15, ui::CYAN, true));
 		}
 	}
 
 	v->add_child(memnew(HSeparator));
-	Button *back = ui::button(U8("Menú Principal"));
+	Button *back = ui::button("Menu Principal");
 	back->connect("pressed", callable_mp(static_cast<ScreenBase *>(this), &ScreenBase::go_menu));
 	v->add_child(back);
 	back->grab_focus();
-}
-
-// ---------------------------------------------------------------- armeria (tienda incremental)
-void ShopScreen::_ready() {
-	if (in_editor()) {
-		return;
-	}
-	GameData::setup_input();
-	if (parent_hud == nullptr) {
-		back_scene = SCENE_MENU;
-	}
-	content = ui::screen_panel(this, 680, 8);
-	refresh(-1);
-}
-
-void ShopScreen::set_embedded(Hud *p_parent_hud) {
-	parent_hud = p_parent_hud;
-}
-
-void ShopScreen::close_embedded() {
-	if (parent_hud == nullptr) {
-		return;
-	}
-	set_visible(false);
-	parent_hud->show_pause(true);
-}
-
-void ShopScreen::refresh(int focus_id) {
-	for (int i = content->get_child_count() - 1; i >= 0; i--) {
-		Node *c = content->get_child(i);
-		content->remove_child(c);
-		c->queue_free();
-	}
-	const GameData &gd = GameData::get();
-
-	content->add_child(ui::label(U8("ARMERÍA"), 40, ui::AMBER, true));
-	content->add_child(ui::label(U8("Mejoras permanentes de esta partida"), 15, ui::MUTED, true));
-	content->add_child(ui::label(U8("NÚCLEOS DISPONIBLES:  ") + String::num_int64(gd.cores), 24, Color(1.0f, 0.85f, 0.2f), true));
-	content->add_child(memnew(HSeparator));
-
-	Button *to_focus = nullptr;
-	for (int id = 0; id < M_COUNT; id++) {
-		const MetaUpgradeDef &u = GameData::UPGRADES[id];
-		HBoxContainer *row = memnew(HBoxContainer);
-		row->add_theme_constant_override("separation", 10);
-		VBoxContainer *info = memnew(VBoxContainer);
-		info->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-		info->add_theme_constant_override("separation", 0);
-		info->add_child(ui::label(String::utf8(u.name) + vformat("   [%d/%d]", gd.get_level(id), u.max), 18));
-		info->add_child(ui::label(String::utf8(u.desc), 14, ui::MUTED));
-		row->add_child(info);
-
-		Button *b = ui::button("", 17, Vector2(170, 42));
-		if (gd.is_maxed(id)) {
-			b->set_text(U8("MÁXIMO"));
-			b->set_disabled(true);
-		} else {
-			b->set_text(String::num_int64(gd.get_cost(id)) + U8(" núcleos"));
-			b->set_disabled(!gd.can_buy(id));
-		}
-		b->connect("pressed", callable_mp(this, &ShopScreen::on_buy).bind(id));
-		row->add_child(b);
-		content->add_child(row);
-		if (id == focus_id && !b->is_disabled()) {
-			to_focus = b;
-		}
-	}
-
-	content->add_child(memnew(HSeparator));
-	Button *back = ui::button(parent_hud != nullptr ? U8("Volver a la pausa") : U8("Menú Principal"));
-	back->connect("pressed", callable_mp(this, &ShopScreen::on_back_pressed));
-	content->add_child(back);
-	(to_focus != nullptr ? to_focus : back)->grab_focus();
-}
-
-void ShopScreen::on_back_pressed() {
-	if (parent_hud != nullptr) {
-		close_embedded();
-	} else {
-		go_menu();
-	}
-}
-
-void ShopScreen::on_buy(int id) {
-	if (GameData::get().buy(id)) {
-		refresh(id);
-	}
 }
 
 } // namespace cc

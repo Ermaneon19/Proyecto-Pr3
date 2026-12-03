@@ -24,7 +24,6 @@ static void initialize_codigo_critico(ModuleInitializationLevel p_level) {
 	GDREGISTER_CLASS(cc::LoadGameScreen);
 	GDREGISTER_CLASS(cc::GameOverScreen);
 	GDREGISTER_CLASS(cc::RankingScreen);
-	GDREGISTER_CLASS(cc::ShopScreen);
 }
 
 static void uninitialize_codigo_critico(ModuleInitializationLevel p_level) {

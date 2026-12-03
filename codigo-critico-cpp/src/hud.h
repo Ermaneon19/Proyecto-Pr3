@@ -3,17 +3,23 @@
 #pragma once
 
 #include <godot_cpp/classes/canvas_layer.hpp>
+#include <godot_cpp/classes/button.hpp>
 #include <godot_cpp/classes/control.hpp>
 #include <godot_cpp/classes/input_event.hpp>
 #include <godot_cpp/classes/label.hpp>
 #include <godot_cpp/classes/progress_bar.hpp>
 #include <godot_cpp/classes/shader_material.hpp>
+#include <godot_cpp/classes/tree.hpp>
+#include <godot_cpp/classes/tree_item.hpp>
 #include <godot_cpp/classes/v_box_container.hpp>
+
+#include <mtreenode.hpp>
+
+#include <vector>
 
 namespace cc {
 
 class Game;
-class ShopScreen;
 
 class Hud : public godot::CanvasLayer {
 	GDCLASS(Hud, godot::CanvasLayer)
@@ -52,8 +58,11 @@ private:
 	godot::ProgressBar *float_hp = nullptr;
 	godot::Control *levelup_layer = nullptr;
 	godot::VBoxContainer *levelup_box = nullptr;
+	godot::Tree *skill_trees[3] = {};
+	std::vector<godot::TreeItem *> skill_tree_items;
+	godot::Button *purchase_skill_button = nullptr;
+	int selected_skill_id = -1;
 	godot::Control *pause_layer = nullptr;
-	ShopScreen *shop_screen = nullptr;
 	godot::Ref<godot::ShaderMaterial> vignette;
 
 	float toast_time = 0.0f;
@@ -67,10 +76,14 @@ private:
 	void build_levelup();
 	void build_pause();
 	void refresh_abilities();
+	void populate_skill_tree(godot::Tree *tree, godot::TreeItem *parent_item,
+			const Designar::MTreeNode<int> *source);
+	void refresh_skill_selection();
 
-	void on_card_pressed(int index);
+	void on_skill_tree_selected(int category_index);
+	void on_purchase_skill_pressed();
+	void on_finish_levelup_pressed();
 	void on_resume_pressed();
-	void on_shop_pressed();
 	void on_menu_pressed();
 };
 
