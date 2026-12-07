@@ -77,7 +77,12 @@ mejoras, incluidas las base y los desbloqueos, dan una ventaja y aplican una
 penalización leve a otro atributo. Por ejemplo, aumentar el daño puede reducir la
 vida máxima, y reforzar el chasis puede reducir la velocidad. La descripción de cada
 nodo aparece al pasar el cursor e incluye el nombre, los efectos, el precio y el nivel
-actual. Al completar las mejoras base se abren afinidades excluyentes. Se ampliaron
+actual. Las mejoras base dan aumentos porcentuales y una penalizacion: calibrar
+el rifle aumenta el dano y reduce la vida maxima, reforzar el chasis aumenta la
+vida maxima un 20% por nivel y reduce la velocidad un 4% por nivel, y mejorar la
+recoleccion aumenta su radio y reduce el dano. Al completar las mejoras base se
+abren afinidades excluyentes; al elegir una, tambien quedan marcados como cerrados
+sus nodos descendientes y no se pueden comprar durante esa partida. Se ampliaron
 las ramas con afinidad de precisión y munición especializada en Armamento, armadura
 reactiva y placas de absorción en Chasis, y una red de misiles con carga mejorada
 en Sistemas. Cada nodo aplica su ventaja y penalización al jugador. Las compras
@@ -92,9 +97,16 @@ muestra el árbol y sus controles sin desplazamiento con la rueda del ratón.
 Insecto (básico), **avispa** (rápida y frágil), **escarabajo** (lento y blindado),
 **escupidor** (dispara ácido a distancia) e insecto **élite** cada minuto.
 El puntaje desbloquea variantes adicionales en 250, 500 y 750 puntos: veloz,
-blindada y demoledora. DeSiGNAR `RandomizedTree` mantiene el conjunto desbloqueado;
-la selección de cada aparición se pondera explícitamente. Las variantes modifican
-estadísticas, escala y tinte del modelo existente, también para élites y el jefe.
+blindada y demoledora. DeSiGNAR `RandomizedTree` guarda boletos unicos de aparicion:
+cada boleto representa una oportunidad de seleccionar una variante. Se elige una
+posicion uniforme con `select()`, por lo que la probabilidad depende de cuantos
+boletos tiene cada variante, no de la forma del arbol. La variante normal tiene
+100 boletos; al desbloquearse, veloz comienza con 10, blindada con 5 y demoledora
+con 3. Sus pesos aumentan cada 30 segundos y llegan a 25, 20 y 20, respectivamente,
+a los cinco minutos. Los desbloqueos siguen dependiendo del puntaje, mientras la
+probabilidad de las variantes desbloqueadas crece con el tiempo. Las variantes
+modifican estadisticas, escala y tinte del modelo existente, tambien para elites
+y el jefe.
 Al llegar a 1000 puntos se abre una brecha en una zona sin enemigos cercana. Entrar
 teletransporta al jugador a un duelo aislado contra el jefe y detiene las oleadas.
 El duelo ocurre dentro de una arena cuadrada de aproximadamente 38 x 38 unidades
@@ -102,12 +114,34 @@ jugables, rodeada por muros luminosos. Los limites restringen el movimiento del
 jugador y del jefe, incluido el impulso, para evitar que salgan del area. La
 victoria entrega 100 nucleos y devuelve al jugador a la arena principal.
 
+## Objetos pasivos
+
+Los enemigos elite sueltan un objeto pasivo cuando todavia queda algun objeto
+acumulable en el catalogo. Los objetos se organizan en tres categorias:
+**Ataque**, **Defensa** y **Utilidad**, con rarezas **Comun**, **Raro** y
+**Epico**. El catalogo se indexa por ID con `Designar::HashMap`; un
+`Designar::MTreeNode` organiza las categorias y los objetos elegibles; el
+inventario mantiene las acumulaciones en una secuencia y un `HashMap` de DeSiGNAR
+indexa cada objeto para consultas rapidas. Los objetos no se guardan entre
+partidas.
+
+La probabilidad inicial de rareza es 70% Comun, 25% Raro y 5% Epico. A los cinco
+minutos pasa gradualmente a 50%, 35% y 15%. Dentro de la rareza elegida, se
+selecciona uniformemente una categoria y un objeto que aun no haya alcanzado su
+limite de acumulaciones.
+
+| Categoria | Comun | Raro | Epico |
+|---|---|---|---|
+| Ataque | Municion ligera: +8% dano por acumulacion, max. 3 | Lente de rastreo: +8% critico por acumulacion, max. 2 | Cargador expandido: +1 proyectil, max. 1 |
+| Defensa | Placa medica: +12% vida maxima por acumulacion, max. 3 | Malla reactiva: +5% reduccion de dano por acumulacion, max. 3 | Escudo auxiliar: +20 capacidad de escudo por acumulacion, max. 2 |
+| Utilidad | Bobina magnetica: +20% radio de recoleccion por acumulacion, max. 3 | Nucleo extractor: +20% nucleos obtenidos por acumulacion, max. 2 | Servo optimizado: +10% velocidad por acumulacion, max. 2 |
+
 ## Código (`src/`)
 
 | Archivo | Contenido |
 |---|---|
 | `register_types.cpp` | Punto de entrada: registra las clases en Godot |
-| `game.h/.cpp` | Mundo, oleadas, árboles de mejoras, variantes, brecha/jefe, armas y render |
+| `game.h/.cpp` | Mundo, oleadas, arboles de mejoras y botin pasivo, variantes, brecha/jefe, armas y render |
 | `batch.h/.cpp` | Dibujo por lotes con MultiMesh |
 | `player.h/.cpp` | Soldado: modelo, animación, vida, escudo, impulso |
 | `hud.h/.cpp` | Interfaz en partida, subida de nivel y pausa |

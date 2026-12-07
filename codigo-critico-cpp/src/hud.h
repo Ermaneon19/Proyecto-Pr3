@@ -50,6 +50,7 @@ private:
 	godot::ProgressBar *dash_bar = nullptr;
 	godot::Label *dash_label = nullptr;
 	godot::Label *abilities_label = nullptr;
+	godot::Label *passives_label = nullptr;
 	godot::Label *timer_label = nullptr;
 	godot::Label *toast_label = nullptr;
 	godot::Label *score_label = nullptr;
@@ -69,6 +70,7 @@ private:
 	float pulse_t = 0.0f;
 	// Cache para no regenerar textos que no cambiaron.
 	int last_score = -1, last_kills = -1, last_cores = -1, last_seconds = -1, last_level = -1, last_hp = -1, last_max_hp = -1;
+	int last_passive_inventory_revision = -1;
 	int last_abilities_hash = -1;
 	float last_vignette = -1.0f;
 

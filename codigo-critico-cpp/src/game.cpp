@@ -54,7 +54,7 @@ const SkillDef Game::SKILLS[S_COUNT] = {
 	{ "Afinidad: rafaga", "+2 proyectiles y 20% mas cadencia, pero -12% dano", SK_ARMAMENT, SK_RIFLE_BASE, 6, 1, 1 },
 	{ "Municion perforante", "+1 enemigo atravesado, pero -3% dano por nivel", SK_ARMAMENT, SK_HEAVY_CALIBER, 7, 2, 0 },
 	{ "Bombardeo orbital", "Desbloquea explosiones orbitales, pero -2% velocidad", SK_ARMAMENT, SK_BURST_FIRE, 8, 1, 0 },
-	{ "Estructura reforzada", "+25 vida maxima por nivel, pero -2% velocidad por nivel", SK_CHASSIS, -1, 2, 2, 0 },
+	{ "Estructura reforzada", "+20% vida maxima por nivel, pero -4% velocidad por nivel", SK_CHASSIS, -1, 2, 2, 0 },
 	{ "Afinidad: bastion", "+60% vida maxima, pero -10% velocidad", SK_CHASSIS, SK_FRAME_BASE, 6, 1, 2 },
 	{ "Afinidad: movilidad", "+35% velocidad, pero -8% vida maxima", SK_CHASSIS, SK_FRAME_BASE, 6, 1, 2 },
 	{ "Escudo de energia", "Desbloquea un escudo, pero -5% cadencia", SK_CHASSIS, SK_TANK_FRAME, 8, 1, 0 },
@@ -70,6 +70,18 @@ const SkillDef Game::SKILLS[S_COUNT] = {
 	{ "Placas de absorcion", "+5% reduccion de dano por nivel, pero -2% vida maxima por nivel", SK_CHASSIS, SK_REACTIVE_ARMOR, 8, 2, 0 },
 	{ "Red de misiles", "Desbloquea misiles buscadores, pero -3% vida maxima", SK_SYSTEMS, SK_CORE_BASE, 7, 1, 3 },
 	{ "Carga de misiles", "+1 nivel de misiles, pero -2% velocidad por nivel", SK_SYSTEMS, SK_MISSILE_NETWORK, 8, 2, 0 },
+};
+
+static const PassiveItemDef PASSIVE_ITEMS[] = {
+	{ "Municion ligera", "+8% dano por acumulacion", PC_ATTACK, PR_COMMON, PE_DAMAGE, 3, 0.08f, Color(0.55f, 0.82f, 1.0f) },
+	{ "Lente de rastreo", "+8% probabilidad de critico por acumulacion", PC_ATTACK, PR_RARE, PE_CRIT_CHANCE, 2, 0.08f, Color(0.7f, 0.45f, 1.0f) },
+	{ "Cargador expandido", "+1 proyectil", PC_ATTACK, PR_EPIC, PE_PROJECTILE, 1, 1.0f, Color(1.0f, 0.68f, 0.2f) },
+	{ "Placa medica", "+12% vida maxima por acumulacion", PC_DEFENSE, PR_COMMON, PE_MAX_HP, 3, 0.12f, Color(0.55f, 0.82f, 1.0f) },
+	{ "Malla reactiva", "+5% reduccion de dano por acumulacion", PC_DEFENSE, PR_RARE, PE_DAMAGE_REDUCTION, 3, 0.05f, Color(0.7f, 0.45f, 1.0f) },
+	{ "Escudo auxiliar", "+20 capacidad de escudo por acumulacion", PC_DEFENSE, PR_EPIC, PE_SHIELD, 2, 20.0f, Color(1.0f, 0.68f, 0.2f) },
+	{ "Bobina magnetica", "+20% radio de recoleccion por acumulacion", PC_UTILITY, PR_COMMON, PE_MAGNET, 3, 0.20f, Color(0.55f, 0.82f, 1.0f) },
+	{ "Nucleo extractor", "+20% nucleos obtenidos por acumulacion", PC_UTILITY, PR_RARE, PE_CORE_MULT, 2, 0.20f, Color(0.7f, 0.45f, 1.0f) },
+	{ "Servo optimizado", "+10% velocidad por acumulacion", PC_UTILITY, PR_EPIC, PE_SPEED, 2, 0.10f, Color(1.0f, 0.68f, 0.2f) },
 };
 
 // ---------------------------------------------------------------- shaders de los lotes
@@ -437,6 +449,7 @@ static void ensure_models() {
 
 Game::~Game() {
 	Designar::MTreeNode<int>::destroy_tree(skill_tree_root);
+	Designar::MTreeNode<int>::destroy_tree(passive_tree_root);
 }
 
 void Game::build_skill_tree() {
@@ -458,6 +471,62 @@ void Game::build_skill_tree() {
 			continue;
 		}
 		parent->append_child(new Designar::MTreeNode<int>(id));
+	}
+}
+
+void Game::build_passive_catalog() {
+	passive_tree_root = new Designar::MTreeNode<int>(-1);
+	Designar::MTreeNode<int> *categories[PC_COUNT] = {};
+	for (int category = 0; category < PC_COUNT; category++) {
+		categories[category] = new Designar::MTreeNode<int>(category);
+		passive_tree_root->append_child(categories[category]);
+	}
+
+	for (int id = 0; id < int(std::size(PASSIVE_ITEMS)); id++) {
+		const PassiveItemDef &def = PASSIVE_ITEMS[id];
+		if (passive_catalog.insert(id, def) == nullptr) {
+			UtilityFunctions::push_error(vformat("No se pudo registrar el objeto pasivo %d.", id));
+			continue;
+		}
+		categories[def.category]->append_child(new Designar::MTreeNode<int>(id));
+	}
+}
+
+void Game::rebuild_enemy_spawn_distribution() {
+	const int time_tier = std::min(10, int(run_time / 30.0f));
+	const int variant_count = int(unlocked_variants.size());
+	if (time_tier == enemy_spawn_time_tier && variant_count == enemy_spawn_variant_count) {
+		return;
+	}
+	enemy_spawn_time_tier = time_tier;
+	enemy_spawn_variant_count = variant_count;
+	enemy_spawn_tickets.clear();
+
+	const float progress = float(time_tier) / 10.0f;
+	for (int variant = EV_NORMAL; variant < EV_COUNT; variant++) {
+		if (unlocked_variants.search(variant) == nullptr) {
+			continue;
+		}
+
+		int weight = 100;
+		switch (variant) {
+			case EV_FAST:
+				weight = 10 + int(std::lround(15.0f * progress));
+				break;
+			case EV_TANK:
+				weight = 5 + int(std::lround(15.0f * progress));
+				break;
+			case EV_HEAVY:
+				weight = 3 + int(std::lround(17.0f * progress));
+				break;
+			default:
+				break;
+		}
+		for (int ticket = 0; ticket < weight; ticket++) {
+			if (enemy_spawn_tickets.insert(variant * 100 + ticket) == nullptr) {
+				UtilityFunctions::push_error("No se pudo insertar un boleto unico para el spawn de enemigos.");
+			}
+		}
 	}
 }
 
@@ -508,13 +577,18 @@ void Game::collect_skill_options(const Designar::MTreeNode<int> *node) {
 }
 
 bool Game::skill_branch_closed(int id) const {
-	if (id < 0 || id >= S_COUNT || SKILLS[id].exclusive_group == 0) {
+	if (id < 0 || id >= S_COUNT) {
 		return false;
 	}
-	const int group = SKILLS[id].exclusive_group;
-	for (int other = 0; other < S_COUNT; other++) {
-		if (other != id && SKILLS[other].exclusive_group == group && skill_levels[other] > 0) {
-			return true;
+	for (int ancestor = id; ancestor >= 0; ancestor = SKILLS[ancestor].parent) {
+		const int group = SKILLS[ancestor].exclusive_group;
+		if (group == 0) {
+			continue;
+		}
+		for (int other = 0; other < S_COUNT; other++) {
+			if (other != ancestor && SKILLS[other].exclusive_group == group && skill_levels[other] > 0) {
+				return true;
+			}
 		}
 	}
 	return false;
@@ -570,9 +644,12 @@ void Game::apply_skill(int id) {
 			player->speed *= 0.98f;
 			break;
 		case SK_FRAME_BASE:
-			player->max_hp += 25.0f;
-			player->heal(25.0f);
-			player->speed *= 0.98f;
+			{
+				const float previous_max_hp = player->max_hp;
+				player->max_hp *= 1.2f;
+				player->heal(player->max_hp - previous_max_hp);
+				player->speed *= 0.96f;
+			}
 			break;
 		case SK_TANK_FRAME:
 			player->max_hp *= 1.6f;
@@ -665,8 +742,10 @@ void Game::_ready() {
 	use_quadtree = OS::get_singleton()->get_environment("CC_SPATIAL_INDEX") != "grid";
 	const bool demo_magnet = autoplay;
 	build_skill_tree();
+	build_passive_catalog();
 	unlocked_variants.clear();
 	unlocked_variants.insert(EV_NORMAL);
+	rebuild_enemy_spawn_distribution();
 
 	enemies.reserve(MAX_ENEMIES + 8);
 	bullets.reserve(256);
@@ -1162,6 +1241,7 @@ void Game::add_fx(uint8_t kind, const Vector3 &a, const Vector3 &b, const Color 
 // ---------------------------------------------------------------- oleadas
 void Game::update_spawning(float delta) {
 	unlock_enemy_variants();
+	rebuild_enemy_spawn_distribution();
 	float minutes = run_time / 60.0f;
 	spawn_timer -= delta;
 	if (spawn_timer <= 0.0f) {
@@ -1194,24 +1274,128 @@ void Game::unlock_enemy_variants() {
 }
 
 int Game::choose_enemy_variant() {
-	if (unlocked_variants.is_empty()) {
+	if (enemy_spawn_tickets.is_empty()) {
 		return EV_NORMAL;
 	}
-	int total_weight = 0;
-	for (Designar::nat_t i = 0; i < unlocked_variants.size(); i++) {
-		const int variant = unlocked_variants.select(i);
-		total_weight += variant == EV_NORMAL ? 6 : 2;
+	const int ticket = enemy_spawn_tickets.select(Designar::nat_t(irand(int(enemy_spawn_tickets.size()))));
+	return std::clamp(ticket / 100, int(EV_NORMAL), int(EV_COUNT) - 1);
+}
+
+int Game::choose_passive_item() {
+	if (passive_tree_root == nullptr) {
+		return -1;
 	}
-	int roll = irand(total_weight);
-	for (Designar::nat_t i = 0; i < unlocked_variants.size(); i++) {
-		const int variant = unlocked_variants.select(i);
-		const int weight = variant == EV_NORMAL ? 6 : 2;
-		if (roll < weight) {
-			return variant;
+
+	std::vector<int> eligible[PR_COUNT];
+	std::vector<int> by_category[PR_COUNT][PC_COUNT];
+	for (const Designar::MTreeNode<int> *category = passive_tree_root->get_first_child();
+			category != nullptr; category = category->get_right_sibling()) {
+		const int category_id = category->get_key();
+		if (category_id < 0 || category_id >= PC_COUNT) {
+			continue;
 		}
-		roll -= weight;
+		for (const Designar::MTreeNode<int> *item = category->get_first_child();
+				item != nullptr; item = item->get_right_sibling()) {
+			const int id = item->get_key();
+			const PassiveItemDef *def = passive_catalog.search(id);
+			if (def == nullptr || def->rarity < 0 || def->rarity >= PR_COUNT) {
+				continue;
+			}
+			const size_t *stack_index = passive_inventory_index.search(id);
+			if (stack_index != nullptr && passive_inventory[*stack_index].stacks >= def->max_stacks) {
+				continue;
+			}
+			if ((def->effect == PE_DAMAGE_REDUCTION && player->damage_reduction >= 0.5f) ||
+					(def->effect == PE_CRIT_CHANCE && player->crit_chance >= 0.75f)) {
+				continue;
+			}
+			eligible[def->rarity].push_back(id);
+			by_category[def->rarity][category_id].push_back(id);
+		}
 	}
-	return EV_NORMAL;
+
+	const float progress = clampf(run_time / 300.0f, 0.0f, 1.0f);
+	int rarity_weight[PR_COUNT] = {
+		70 - int(std::lround(20.0f * progress)),
+		25 + int(std::lround(10.0f * progress)),
+		5 + int(std::lround(10.0f * progress))
+	};
+	int total_weight = 0;
+	for (int rarity = 0; rarity < PR_COUNT; rarity++) {
+		if (!eligible[rarity].empty()) {
+			total_weight += rarity_weight[rarity];
+		}
+	}
+	if (total_weight <= 0) {
+		return -1;
+	}
+
+	int roll = irand(total_weight);
+	int selected_rarity = PR_COMMON;
+	for (int rarity = 0; rarity < PR_COUNT; rarity++) {
+		if (eligible[rarity].empty()) {
+			continue;
+		}
+		if (roll < rarity_weight[rarity]) {
+			selected_rarity = rarity;
+			break;
+		}
+		roll -= rarity_weight[rarity];
+	}
+
+	std::vector<int> available_categories;
+	for (int category = 0; category < PC_COUNT; category++) {
+		if (!by_category[selected_rarity][category].empty()) {
+			available_categories.push_back(category);
+		}
+	}
+	if (available_categories.empty()) {
+		return -1;
+	}
+	const int selected_category = available_categories[irand(int(available_categories.size()))];
+	const std::vector<int> &items = by_category[selected_rarity][selected_category];
+	return items[irand(int(items.size()))];
+}
+
+void Game::apply_passive_item(int id) {
+	const PassiveItemDef *def = passive_catalog.search(id);
+	if (def == nullptr) {
+		UtilityFunctions::push_error(vformat("Objeto pasivo invalido: %d", id));
+		return;
+	}
+	switch (def->effect) {
+		case PE_DAMAGE:
+			player->damage *= 1.0f + def->value;
+			break;
+		case PE_CRIT_CHANCE:
+			player->crit_chance = std::min(0.75f, player->crit_chance + def->value);
+			break;
+		case PE_PROJECTILE:
+			player->projectiles += int(def->value);
+			break;
+		case PE_MAX_HP: {
+			const float previous_max_hp = player->max_hp;
+			player->max_hp *= 1.0f + def->value;
+			player->heal(player->max_hp - previous_max_hp);
+			break;
+		}
+		case PE_DAMAGE_REDUCTION:
+			player->damage_reduction = std::min(0.5f, player->damage_reduction + def->value);
+			break;
+		case PE_SHIELD:
+			player->shield_max += def->value;
+			player->shield += def->value;
+			break;
+		case PE_MAGNET:
+			player->magnet_radius *= 1.0f + def->value;
+			break;
+		case PE_CORE_MULT:
+			player->core_mult *= 1.0f + def->value;
+			break;
+		case PE_SPEED:
+			player->speed *= 1.0f + def->value;
+			break;
+	}
 }
 
 void Game::update_breach() {
@@ -1522,6 +1706,10 @@ void Game::damage_enemy(int index, float amount, bool crit) {
 		for (int i = 0; i < 8; i++) {
 			spawn_pickup(pos + Vector3(frange(-1.5f, 1.5f), 0, frange(-1.5f, 1.5f)), PK_CORE, 1.0f);
 		}
+		const int item_id = choose_passive_item();
+		if (item_id >= 0) {
+			spawn_pickup(pos + Vector3(0.7f, 0, 0.5f), PK_ITEM, 0.0f, item_id);
+		}
 		shake = 0.8f;
 		add_fx(FX_RING, pos, pos, Color(1.0f, 0.3f, 0.3f, 0.6f), 0.5f, 0.5f, 6.0f, 3.0f);
 	} else {
@@ -1741,11 +1929,13 @@ void Game::damage_jars(const Vector3 &pos, float radius) {
 }
 
 // ---------------------------------------------------------------- recolectables / niveles
-void Game::spawn_pickup(const Vector3 &pos, int kind, float value) {
+void Game::spawn_pickup(const Vector3 &pos, int kind, float value, int item_id) {
 	Pickup p;
 	p.pos = Vector3(pos.x, 0, pos.z);
 	p.core = kind == PK_CORE;
 	p.heal = kind == PK_HEAL;
+	p.item = kind == PK_ITEM;
+	p.item_id = item_id;
 	p.value = value;
 	p.t = frand() * 6.0f;
 	pickups.push_back(p);
@@ -1786,6 +1976,36 @@ void Game::update_pickups(float delta) {
 }
 
 void Game::collect(const Pickup &p) {
+	if (p.item) {
+		const PassiveItemDef *def = passive_catalog.search(p.item_id);
+		if (def == nullptr) {
+			UtilityFunctions::push_error(vformat("Pickup contiene un objeto pasivo invalido: %d", p.item_id));
+			return;
+		}
+		size_t *stack_index = passive_inventory_index.search(p.item_id);
+		if (stack_index == nullptr) {
+			passive_inventory.push_back({ p.item_id, 0 });
+			const size_t index = passive_inventory.size() - 1;
+			stack_index = passive_inventory_index.insert(p.item_id, index);
+			if (stack_index == nullptr) {
+				passive_inventory.pop_back();
+				UtilityFunctions::push_error(vformat("No se pudo indexar el objeto pasivo %d.", p.item_id));
+				return;
+			}
+		}
+		PassiveItemStack &stack = passive_inventory[*stack_index];
+		if (stack.stacks >= def->max_stacks) {
+			return;
+		}
+		stack.stacks++;
+		apply_passive_item(p.item_id);
+		passive_inventory_revision++;
+		static const char *category_names[] = { "ATAQUE", "DEFENSA", "UTILIDAD" };
+		static const char *rarity_names[] = { "COMUN", "RARO", "EPICO" };
+		hud->toast(vformat("%s %s: %s x%d", rarity_names[def->rarity], category_names[def->category],
+				String::utf8(def->name), stack.stacks));
+		return;
+	}
 	if (p.heal) {
 		// Cura una cantidad fija mas un 5% de la vida maxima.
 		float amount = p.value + player->max_hp * 0.05f;
@@ -2305,7 +2525,16 @@ void Game::render() {
 	for (const Pickup &p : pickups) {
 		float y = 0.45f + std::sin(p.t * 4.0f) * 0.08f;
 		float yaw = p.t * 172.0f;
-		if (p.heal) {
+		if (p.item) {
+			const PassiveItemDef *def = passive_catalog.search(p.item_id);
+			if (def != nullptr) {
+				const float size = def->rarity == PR_EPIC ? 0.72f : def->rarity == PR_RARE ? 0.62f : 0.52f;
+				Vector3 item_pos(p.pos.x, y + 0.1f, p.pos.z);
+				lit_gem.add(make_xf(item_pos, Vector3(0, yaw, 0), Vector3(size, size * 1.3f, size)), def->color, 0.0f, 4.0f, 0.0f);
+				add_sphere.add(make_xf(item_pos, Vector3(), Vector3(size * 1.8f, size * 1.8f, size * 1.8f)),
+						Color(def->color.r, def->color.g, def->color.b, 0.15f), 0.0f, 2.5f);
+			}
+		} else if (p.heal) {
 			// Botiquin: cruz verde que gira, con halo.
 			Vector3 c(p.pos.x, y + 0.2f, p.pos.z);
 			Color green(0.2f, 1.0f, 0.4f);

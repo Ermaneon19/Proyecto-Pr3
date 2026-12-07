@@ -3,8 +3,8 @@
 ## Proposito del documento
 
 Este informe compara los requisitos recibidos del profesor con el estado actual
-de **Codigo Critico** y propone como avanzar usando estructuras de datos de
-**DeSiGNAR** de forma justificada.
+de **Codigo Critico** y registra como se aplican estructuras de datos de
+**DeSiGNAR** en el juego.
 
 El analisis distingue entre:
 
@@ -14,19 +14,20 @@ El analisis distingue entre:
 - **Propuesto:** es trabajo futuro; todavia no se debe presentar como
   implementado.
 
-Este documento es un analisis, no una confirmacion de que las propuestas ya se
-encuentren programadas.
+Las secciones indican el estado actual de las mecanicas y separan la
+implementacion de las comprobaciones funcionales que aun conviene realizar.
 
 ## 1. Resumen ejecutivo
 
 | Requisito | Estado actual | Evaluacion |
 |---|---|---|
-| A. Mejoras excluyentes por sesion | Arbol general de DeSiGNAR con ramas, requisitos y elecciones excluyentes | **Parcialmente cubierto.** La estructura y el bloqueo existen; falta formalizar mejor el alto impacto porcentual y comprobar que la informacion de cada nodo coincida con su efecto real. |
-| B. Aparicion y escalado de enemigos | `RandomizedTree` almacena variantes desbloqueadas; otro codigo elige la variante con pesos fijos | **Parcialmente cubierto.** El arbol no controla las probabilidades dinamicas. |
-| C. Objetos pasivos por categoria | Hay experiencia, nucleos y curacion; no hay catalogo de objetos pasivos ni inventario de objetos | **Pendiente.** Se puede agregar con un catalogo indexado, jerarquia de categorias y un inventario de pasivas activas. |
+| A. Mejoras excluyentes por sesion | Arbol general de DeSiGNAR con requisitos, penalizaciones y afinidades excluyentes | **Implementado.** Las mejoras base dan aumentos porcentuales con penalizaciones, y elegir una afinidad bloquea las alternativas y sus descendientes durante esa partida. |
+| B. Aparicion y escalado de enemigos | `RandomizedTree` guarda desbloqueos y boletos ponderados; los pesos aumentan con el tiempo | **Implementado con boletos ponderados.** El puntaje desbloquea variantes y el tiempo aumenta sus probabilidades cada 30 segundos, hasta los cinco minutos. |
+| C. Objetos pasivos por categoria | Catalogo de nueve objetos con tres categorias y rarezas; los elites sueltan objetos acumulables | **Implementado.** `HashMap` indexa el catalogo e inventario, `MTreeNode` organiza categorias y un vector conserva el orden para mostrarlo. |
 
 El proyecto ya utiliza DeSiGNAR en varias tareas reales: `MTreeNode` para el
-arbol de mejoras, `RandomizedTree` para las variantes desbloqueadas, `QuadTree`
+arbol de mejoras y las categorias de botin, `RandomizedTree` para la distribucion
+ponderada de variantes, `QuadTree`
 para consultas espaciales, `DynArray` y `merge_sort` para el ranking, y
 `HashMap` para el indice de estadisticas de jugadores.
 
@@ -57,48 +58,35 @@ de un grupo, las otras alternativas de ese grupo dejan de estar disponibles.
 Las mejoras del arbol pertenecen a la partida actual y no se guardan como
 progreso permanente.
 
-### Que cumple y que falta
+### Como funciona actualmente
 
-**Ya esta presente:**
+Las tres categorias tienen mejoras base repetibles con aumentos porcentuales y
+un costo en otro atributo. Al completar la base, se abren afinidades que
+proponen estilos de juego distintos y se excluyen entre si. Por ejemplo:
 
-- Hay una jerarquia visible y no una lista plana de mejoras.
-- Algunos nodos requieren completar un nodo anterior.
-- Las alternativas de una afinidad pueden bloquearse de forma irreversible
-  durante la partida.
-- Varias mejoras combinan una ventaja con una penalizacion.
+- Armamento permite priorizar dano, rafaga o precision, sacrificando cadencia,
+  dano por proyectil o vida maxima, segun la ruta.
+- Chasis ofrece mas vida y reduccion de dano a cambio de velocidad, o mas
+  velocidad a cambio de vida maxima.
+- Sistemas permite especializarse en regeneracion o en obtener mas nucleos,
+  ambas con una penalizacion de vida maxima.
 
-**Conviene mejorar o verificar:**
+Los valores se guardan en `SkillDef` y `skill_levels`; `Game` comprueba
+requisitos, costos y exclusiones antes de la compra. Si se elige una afinidad,
+`skill_branch_closed()` recorre sus ancestros para cerrar tambien los
+descendientes de la alternativa descartada. La interfaz refleja esos estados.
+El arbol representa la jerarquia; las reglas de compra viven en `Game`, donde
+pueden consultar el estado de la partida.
 
-- El requisito pide que las primeras mejoras de cada rama tengan aumentos
-  porcentuales. Por ejemplo, la mejora inicial actual de Chasis aumenta la vida
-  maxima en una cantidad fija por nivel, no en un porcentaje.
-- El requisito enfatiza decisiones de alto impacto. Algunas mejoras actuales
-  son aumentos acumulativos pequenos; las decisiones principales deberian
-  expresar estilos de juego distintos, con sacrificios evidentes.
-- El arbol de DeSiGNAR representa la jerarquia, pero no aplica automaticamente
-  las exclusiones. Las reglas se encuentran en la logica de `Game`. Esto puede
-  ser correcto, pero hay que explicarlo y comprobar que la estructura y esas
-  reglas no se contradigan.
-- Los textos descriptivos y los efectos del jugador se definen en lugares
-  distintos. Conviene verificar que cada descripcion explique fielmente el
-  cambio numerico aplicado.
+La implementacion de las tres ramas y sus penalizaciones esta hecha. La
+validacion funcional pendiente se limita a probar que los cambios efectivos
+coincidan con las descripciones y que los bloqueos se mantengan hasta terminar
+la partida.
 
-### Como trabajaria este requisito
-
-1. Definir para cada rama una mejora inicial porcentual y comun.
-2. Despues de completar esa base, ofrecer dos o mas afinidades de alto impacto.
-3. Cada afinidad debe dar una ventaja y una penalizacion cuantificables.
-4. Elegir una afinidad debe cerrar sus alternativas y todos sus descendientes
-   alternativos hasta que termine esa sesion.
-5. Registrar la decision en el estado de la partida; no reconstruirla a partir
-   del texto de la interfaz.
-6. Mostrar en el arbol que nodos estan disponibles, adquiridos o cerrados, y
-   documentar los requisitos de cada uno.
-
-Por ejemplo, una afinidad de armamento podria priorizar mucho el dano y reducir
-la cadencia; otra podria priorizar la cadencia y reducir el dano por proyectil.
-El ejemplo solo ilustra el tipo de trade-off: los valores definitivos se
-deberian ajustar y probar en el juego.
+La mejora base de Chasis aplica el aumento porcentual sobre la vida maxima
+actual. La vida actual recibe la misma cantidad que aumento la capacidad maxima,
+para que la mejora no deje al jugador con la misma vida absoluta despues de
+agrandar su reserva.
 
 ### Por que `MTreeNode`
 
@@ -120,211 +108,115 @@ aceptar una compra.
 
 ### Estado actual
 
-El juego tiene dos decisiones relacionadas, pero distintas:
+`spawn_enemy()` elige el tipo base de enemigo y aplica estadisticas que escalan
+con el tiempo. Los umbrales de puntaje 250, 500 y 750 desbloquean las variantes
+veloz, blindada y demoledora. Por separado, `run_time` aumenta la probabilidad
+de aparicion de las variantes ya desbloqueadas.
 
-1. `spawn_enemy()` elige un tipo base de enemigo, como avispa, escarabajo o
-   escupidor, usando condiciones y probabilidades dependientes del tiempo.
-2. `unlocked_variants` registra las variantes desbloqueadas. Al alcanzar ciertos
-   puntajes se insertan variantes en un `Designar::RandomizedTree<int>`. Luego
-   `choose_enemy_variant()` hace un sorteo ponderado por separado.
+El `Designar::RandomizedTree<int>` llamado `enemy_spawn_tickets` guarda boletos
+unicos. Cada boleto representa un resultado equiprobable; su clave codifica la
+variante. `choose_enemy_variant()` elige un indice uniforme y recupera el boleto
+con `select()`. Por tanto, una variante con mas boletos tiene mayor probabilidad
+de ser seleccionada.
 
-El peso actual de la variante normal es 6 y el de cada variante adicional es 2.
-Si se desbloquea una sola variante, los pesos implican 75% normal y 25% de esa
-variante. Con dos variantes desbloqueadas, son 60% normal y 20% para cada una.
-Con las tres desbloqueadas, son 50% normal y aproximadamente 16,7% para cada
-variante.
+La variante normal empieza con 100 boletos. Al desbloquearse, veloz comienza con
+10, blindada con 5 y demoledora con 3. Cada 30 segundos aumentan sus pesos hasta
+los cinco minutos, donde llegan a 25, 20 y 20. El arbol solo se reconstruye al
+cambiar el tramo de tiempo o la cantidad de variantes desbloqueadas. El puntaje
+determina los desbloqueos; el tiempo modifica gradualmente los pesos de las
+opciones desbloqueadas.
 
-Los desbloqueos se basan en puntajes de 250, 500 y 750. Como el puntaje tambien
-incluye el tiempo sobrevivido, no son umbrales de tiempo puros: las bajas, los
-enemigos elite y el nivel tambien pueden hacer que se alcancen antes.
+Las probabilidades se derivan directamente de los boletos. Por ejemplo, si solo
+esta desbloqueada la variante veloz al inicio, la normal tiene probabilidad
+`100 / (100 + 10)` y la veloz `10 / (100 + 10)`. Con todas las variantes
+desbloqueadas a los cinco minutos hay 165 boletos: 100 normales, 25 veloces,
+20 blindados y 20 demoledores.
 
-El tiempo ya afecta el juego de otras maneras. Por ejemplo, modifica la vida
-base, la velocidad de los enemigos, la cantidad por oleada y el intervalo de
-aparicion. Estos escalados estan en la logica de oleadas y de `spawn_enemy()`;
-no los calcula el `RandomizedTree`.
+### Por que el arbol de boletos
 
-### Una distincion importante sobre el arbol aleatorizado
+DeSiGNAR `RandomizedTree` equilibra un arbol binario de busqueda en promedio y
+ofrece seleccion por rango `select(i)`. No aleatoriza el rango: el juego sortea
+un indice uniforme. La probabilidad se representa mediante la cantidad de
+boletos unicos de cada variante.
 
-Un `RandomizedTree` no hace que cada llamada a `select(i)` sea aleatoria. La
-estructura mantiene un arbol binario de busqueda balanceado en promedio y
-permite seleccionar el elemento de posicion ordenada `i`. El indice `i` debe
-elegirse aleatoriamente por separado si se quiere un resultado aleatorio.
+Esta representacion es adecuada para el catalogo actual de cuatro variantes:
+hay como maximo 165 boletos y el arbol se reconstruye solo cada 30 segundos o
+cuando se desbloquea una variante. La construccion cuesta `O(W log W)` esperado
+para `W` boletos y cada seleccion cuesta `O(log W)` esperado. La memoria es
+`O(W)`.
 
-En la implementacion actual, el arbol registra que variantes existen. El sorteo
-y sus pesos estan en una rutina aparte. Por eso es mas preciso describir la
-integracion actual como **arbol para variantes desbloqueadas y sorteo ponderado
-separado**, no como un arbol que ya calcula las probabilidades dinamicas.
+El costo en espacio crece con la suma de los pesos. Si el juego llegara a tener
+cientos o miles de variantes, seria mejor ampliar DeSiGNAR con un arbol
+aleatorizado que mantenga la suma de peso por subarbol; asi la seleccion
+ponderada costaria `O(log n)` esperado con `O(n)` nodos, sin crear un nodo por
+boleto. Para las cuatro opciones actuales, los boletos son una adaptacion mas
+pequena y verificable que modificar las invariantes internas de DeSiGNAR.
 
-### Estructura recomendada
-
-Para satisfacer literalmente el requisito, se recomienda un **arbol
-aleatorizado ponderado**, basado en el `RandomizedTree` de DeSiGNAR y aumentado
-con el peso acumulado de cada subarbol.
-
-Cada nodo guardaria, conceptualmente:
-
-- La variante o nivel de dificultad que representa.
-- El peso propio de esa opcion.
-- La suma de pesos de todos los nodos de su subarbol.
-
-Para elegir un enemigo:
-
-1. Calcular el peso total almacenado en la raiz.
-2. Sortear un entero uniforme entre cero y ese total menos uno.
-3. Comparar el numero con la suma del subarbol izquierdo y el peso del nodo
-   actual.
-4. Descender a la izquierda, seleccionar el nodo o continuar a la derecha.
-
-Asi, si una variante tiene peso `w` y el peso total es `W`, su probabilidad es
-`w / W`. Una variante dificil puede tener un peso que crezca mas rapido con el
-progreso y, por lo tanto, aumentar su probabilidad de aparicion.
-
-Como ejemplo ilustrativo —no como balance ya decidido— se podria definir un
-progreso `p` entre 0 y 1:
-
-```text
-p = limitar(puntaje / puntaje_maximo, entre 0 y 1)
-peso_normal = 100
-peso_veloz = 10 + 10 * p       si esta desbloqueada; de lo contrario, 0
-peso_resistente = 6 + 18 * p   si esta desbloqueada; de lo contrario, 0
-peso_fuerte = 3 + 25 * p       si esta desbloqueada; de lo contrario, 0
-```
-
-Los valores son solo un ejemplo para mostrar como expresar una progresion.
-Habria que probarlos y ajustarlos. Se puede usar tiempo, puntaje, nivel u otra
-medida de avance, pero conviene elegir una medida principal y explicar por que.
-El progreso puede actualizar los pesos al comenzar una oleada o cuando se
-alcanza un hito, en lugar de reconstruir el arbol cada frame.
-
-La probabilidad y las estadisticas son dos partes separadas:
-
-- **Probabilidad:** que variante se selecciona.
-- **Escalado:** cuanta vida, velocidad o dano tiene esa variante cuando aparece.
-
-Se puede almacenar en el arbol una opcion que combine `tipo + variante + nivel`
-si se quiere que tambien decida un rango de crecimiento, o se puede seleccionar
-la variante y despues aplicar una formula de estadisticas. La segunda opcion
-suele ser mas sencilla de explicar y balancear.
-
-### Por que un arbol ponderado y cuando no conviene
-
-Con `n` opciones, la seleccion y actualizacion de un arbol balanceado con suma
-de pesos puede realizarse en `O(log n)` esperado y requiere `O(n)` nodos. Es
-util cuando el catalogo de enemigos crece, se desbloquean opciones durante la
-partida o sus pesos cambian con el progreso.
-
-DeSiGNAR ya ofrece `RandomizedTree` y `Treap`, pero sus tipos disponibles no
-mantienen directamente sumas de pesos acumulados por subarbol. Para obtener la
-seleccion descrita se tendria que ampliar una de esas estructuras con esa
-metadata y actualizarla correctamente en inserciones, eliminaciones y
-rotaciones/uniones.
-
-Con solo cuatro variantes, un arreglo y un sorteo lineal por pesos seria mas
-simple y probablemente mas rapido en la practica. Si el profesor exige que el
-arbol tenga un papel funcional central, el arbol ponderado es la propuesta mas
-clara para justificar. Una alternativa inicial usando el `RandomizedTree`
-existente es insertar varias copias de cada variante segun su peso y seleccionar
-una posicion aleatoria; la probabilidad seria proporcional a la cantidad de
-copias, pero el espacio crece con la suma de pesos y resulta menos adecuado
-cuando hay muchas opciones o pesos grandes.
-
-La decision que se debe explicar en la revision es, por tanto:
-
-- **Solucion simple para pocos tipos:** arreglo con sorteo ponderado.
-- **Solucion orientada al requisito y escalable:** arbol aleatorizado
-  ponderado con suma de pesos de subarbol.
-- **Lo que ya existe:** conjunto de desbloqueos en `RandomizedTree` y sorteo
-  lineal con pesos fijos.
+La probabilidad y las estadisticas siguen separadas: los boletos deciden que
+variante aparece; `spawn_enemy()` aplica su vida, velocidad, dano, escala y tinte.
+El puntaje desbloquea variantes, mientras el tiempo eleva la frecuencia de las
+opciones desbloqueadas y tambien escala las oleadas.
 
 ## 4. C. Objetos de partida con pasivas
 
 ### Estado actual
 
-El juego recoge experiencia, nucleos y curacion. Estos elementos son valores
-distintos de `Pickup`, pero no forman un catalogo de objetos pasivos. Las armas
-y mejoras de nivel aumentan estadisticas o activan habilidades, pero no hay una
-coleccion de objetos adquiridos con rarezas, categorias y acumulaciones.
+El catalogo tiene nueve objetos organizados en tres categorias (Ataque,
+Defensa y Utilidad) y tres rarezas (Comun, Raro y Epico). Cada definicion
+`PassiveItemDef` declara su efecto, magnitud, categoria, rareza y limite de
+acumulaciones. Los enemigos elite sueltan un objeto si queda al menos una
+definicion que el jugador todavia pueda acumular.
 
-Por tanto, el sistema de objetos que pide el profesor aun no esta implementado.
+Los pesos de rareza comienzan en 70/25/5 para Comun/Raro/Epico y pasan
+gradualmente a 50/35/15 durante los primeros cinco minutos. La seleccion
+recorre el arbol de categorias de DeSiGNAR, elimina candidatos que alcanzaron
+su limite usando el indice del inventario, elige una rareza disponible y luego
+elige uniformemente una categoria y un objeto elegible de esa rareza. Si no
+quedan objetos elegibles de una rareza, esa rareza no participa y los pesos
+restantes se renormalizan.
 
-### Diseno de datos recomendado
+### Por que estas estructuras
 
-#### Catalogo: `HashMap<ItemId, ItemDef>`
+- **Catalogo — `Designar::HashMap<int, PassiveItemDef>`:** una definicion se
+  consulta por ID al crear, mostrar o recoger el objeto. La busqueda promedio
+  es esperada `O(1)` y el efecto vive en un solo lugar, no duplicado en cada
+  condicion de botin.
+- **Categorias — `Designar::MTreeNode<int>`:** la raiz contiene los nodos de
+  categoria, y cada categoria contiene los IDs de sus objetos. El selector
+  recorre esas relaciones reales para formar los grupos elegibles. Un arbol
+  general encaja porque cada categoria puede tener cualquier cantidad de
+  objetos; no se necesita ordenar por clave.
+- **Inventario activo — `Designar::HashMap<int, size_t>` y un vector:** el mapa
+  localiza rapidamente el registro de acumulaciones y el vector conserva un
+  orden simple para el HUD. No hace falta duplicar los conteos en otra tabla:
+  el mapa guarda indices a los registros del vector.
+- **Seleccion del botin — pesos de rareza y recorrido del arbol:** existen solo
+  tres rarezas, por lo que un sorteo pequeno por pesos es suficiente. El arbol
+  y el catalogo filtran categoria y objetos; no se fuerza otro arbol
+  aleatorizado para tres opciones.
 
-El catalogo puede indexarse por un identificador estable de objeto. La
-definicion podria contener nombre, categoria, rareza, efecto, magnitud, limite
-de acumulacion y condiciones de aparicion.
+El inventario pertenece a la sesion y no se serializa. Al recoger, se valida el
+limite antes de aplicar el efecto. Los efectos actuales cubren dano,
+probabilidad de critico, proyectiles, vida maxima, reduccion de dano, escudo,
+radio de recoleccion, multiplicador de nucleos y velocidad. El HUD muestra las
+acumulaciones; el color y tamano del pickup comunican su rareza.
 
-`Designar::HashMap` permite encontrar la definicion por identificador con costo
-promedio cercano a `O(1)`. Esto resulta util cuando se recoge un objeto: el juego
-puede consultar rapidamente que efecto representa su ID sin buscar en todo el
-catalogo.
+| Categoria | Objeto | Rareza | Efecto por acumulacion | Maximo |
+|---|---|---|---|---:|
+| Ataque | Municion ligera | Comun | +8% dano | 3 |
+| Ataque | Lente de rastreo | Raro | +8% probabilidad de critico | 2 |
+| Ataque | Cargador expandido | Epico | +1 proyectil | 1 |
+| Defensa | Placa medica | Comun | +12% vida maxima | 3 |
+| Defensa | Malla reactiva | Raro | +5% reduccion de dano, hasta 50% total | 3 |
+| Defensa | Escudo auxiliar | Epico | +20 capacidad de escudo | 2 |
+| Utilidad | Bobina magnetica | Comun | +20% radio de recoleccion | 3 |
+| Utilidad | Nucleo extractor | Raro | +20% nucleos obtenidos | 2 |
+| Utilidad | Servo optimizado | Epico | +10% velocidad | 2 |
 
-El catalogo es la fuente de definiciones; no debe confundirse con el inventario
-de un jugador. Guardar la definicion una sola vez evita duplicar nombres y
-efectos en cada partida.
-
-#### Categorias y rangos: `MTreeNode`
-
-Otra estructura `MTreeNode` puede organizar el catalogo de forma jerarquica,
-por ejemplo:
-
-```text
-Objetos
-|-- Ataque
-|   |-- Comun
-|   |-- Raro
-|   `-- Epico
-|-- Defensa
-|   |-- Comun
-|   |-- Raro
-|   `-- Epico
-`-- Utilidad
-    |-- Comun
-    |-- Raro
-    `-- Epico
-```
-
-Las hojas pueden referirse a IDs del catalogo. El arbol sirve para representar
-las relaciones de categoria y rareza; el `HashMap` sigue siendo el indice para
-recuperar la definicion concreta.
-
-Esta separacion es util porque la jerarquia se recorre para elegir o mostrar
-grupos, mientras que la busqueda de un objeto individual se hace por ID. Un
-arbol ordenado por ID no representaria tan claramente las categorias.
-
-#### Seleccion del objeto
-
-El origen del botin puede restringir las categorias elegibles. Despues se
-selecciona la rareza y finalmente el objeto de esa categoria/rareza. Si la
-probabilidad de rareza depende del progreso o hay muchas opciones, se puede
-reutilizar el arbol ponderado descrito para los enemigos.
-
-Por ejemplo, una fuente de defensa podria elegir solo objetos defensivos; la
-probabilidad de rareza rara o epica podria crecer al avanzar la partida. Los
-pesos y restricciones deben estar definidos en datos y ser comprobables, no
-escondidos en varios condicionales.
-
-#### Inventario activo: `HashMap<ItemId, InventoryStack>`
-
-Para pasivas que se acumulan, el inventario puede guardar el ID y la cantidad o
-nivel de acumulaciones. Un `HashMap` permite comprobar rapidamente si el jugador
-ya tiene un objeto, aumentar sus acumulaciones y respetar el limite definido.
-Para objetos unicos, se puede usar un conjunto o representar la presencia con
-un valor booleano.
-
-Al recoger un objeto, el flujo seria:
-
-1. Buscar su definicion en el catalogo por ID.
-2. Validar que la categoria y la rareza sean correctas.
-3. Consultar el inventario y verificar el limite de acumulacion.
-4. Registrar el objeto adquirido.
-5. Aplicar su pasiva o recalcular las estadisticas a partir del inventario.
-
-Si la interfaz necesita mostrar los objetos en el orden en que se obtuvieron,
-una secuencia como `Designar::DynArray` puede guardar ese orden, mientras el
-`HashMap` se mantiene como indice de acceso. No hace falta esa secuencia si el
-juego solo necesita comprobar efectos y no muestra un inventario ordenado.
+Las acumulaciones de reduccion de dano respetan el tope de 50% y las de
+probabilidad de critico el tope de 75%. Cuando se llega a uno de esos topes, el
+objeto correspondiente deja de ser elegible para evitar ofrecer una mejora sin
+efecto.
 
 ## 5. Otras mecanicas y estructuras existentes
 
@@ -349,73 +241,77 @@ debe visitar gran parte de los enemigos o proyectiles, por lo que un indice de
 busqueda ordenada no aporta necesariamente una mejora. La estructura correcta
 depende de la operacion dominante, no de que sea un arbol.
 
-## 6. Plan sugerido de trabajo
+## 6. Estado de implementacion y validacion
 
-### Etapa 1: formalizar el arbol de mejoras
+Las tres mecanicas solicitadas estan implementadas. Lo pendiente es reforzar su
+validacion funcional y experimental, especialmente las frecuencias observadas
+del generador de enemigos y los limites de acumulacion de pasivas.
 
-- Documentar las ramas, los requisitos, los costos, las penalizaciones y las
-  condiciones de cierre.
-- Definir cuales son las decisiones principales de alto impacto.
-- Asegurar que la primera mejora de cada rama tenga el aumento porcentual
-  solicitado.
-- Verificar cada descripcion contra el cambio real de estadisticas.
-- Probar que una eleccion excluyente no se pueda revertir dentro de la partida.
+### A. Mejoras excluyentes — implementado
 
-### Etapa 2: hacer que el arbol controle el sorteo de enemigos
+- Las ramas usan `MTreeNode`, con requisitos, precios y efectos porcentuales
+  que incluyen penalizaciones.
+- Elegir una afinidad bloquea las alternativas y sus descendientes durante esa
+  partida.
+- La interfaz muestra el estado cerrado de los descendientes de una rama
+  excluida.
+- Validacion pendiente: recorrer en juego las decisiones, confirmar que los
+  cambios de estadisticas coinciden con la descripcion y que no existe una
+  ruta para revertir el bloqueo.
 
-- Decidir si el progreso sera tiempo, puntaje, nivel o una combinacion explicita.
-- Definir umbrales de desbloqueo y pesos de las variantes.
-- Separar probabilidad de aparicion de los multiplicadores de estadisticas.
-- Elegir entre el arreglo simple y el arbol ponderado segun el requisito de
-  evaluacion.
-- Si se elige el arbol, implementar y probar las sumas de peso por subarbol,
-  manteniendo correctamente el balanceo aleatorizado de DeSiGNAR.
-- Comprobar experimentalmente que las probabilidades observadas se aproximen a
-  las definidas y que la participacion de enemigos dificiles aumente con el
-  progreso.
+### B. Aparicion y escalado de enemigos — implementado
 
-### Etapa 3: disenar objetos pasivos
+- El puntaje desbloquea variantes; el tiempo modifica los pesos de las opciones
+  desbloqueadas y el escalado de las oleadas.
+- `RandomizedTree` contiene boletos unicos y la seleccion uniforme de un boleto
+  decide la variante.
+- Validacion pendiente: observar la progresion en una partida y comparar una
+  muestra amplia de resultados con las probabilidades configuradas.
 
-- Definir categorias, rarezas, efectos y limites de acumulacion.
-- Construir el catalogo indexado por ID y su jerarquia de categorias.
-- Definir que fuentes de botin pueden producir cada categoria.
-- Implementar el inventario de objetos activos y la aplicacion de sus pasivas.
-- Verificar que recoger el mismo objeto respete el limite de acumulacion y no
-  aplique accidentalmente el efecto mas veces de las permitidas.
+### C. Objetos pasivos — implementado
 
-### Etapa 4: documentar y validar
+- El catalogo, arbol de categorias e inventario usan las estructuras descritas
+  en la seccion C.
+- Los elites pueden soltar objetos de tres categorias y rarezas; los objetos
+  aplican efectos acumulables hasta el limite de su definicion.
+- La interfaz presenta el inventario agrupado y el aviso de recogida incluye
+  categoria, rareza, nombre y acumulacion.
+- Validacion pendiente: conseguir drops durante una partida, comprobar cada
+  efecto y verificar que ningun objeto exceda su limite ni aparezca como
+  recompensa cuando ya no pueda aportar un efecto.
 
-- Para cada estructura, escribir que operacion resuelve y por que se eligio.
-- Diferenciar con claridad las estructuras actuales de las propuestas.
-- Agregar pruebas centradas en los requisitos: bloqueo irreversible, distribucion
-  de probabilidades, crecimiento con progreso, limites de acumulacion y efectos
-  de pasivas.
-- Medir rendimiento solo donde exista una comparacion relevante, como
-  `QuadTree` frente a grilla o sorteo lineal frente a arbol ponderado con un
-  catalogo suficientemente grande.
+### Validacion general pendiente
+
+- Ejecutar la escena del juego con el codigo actual y revisar errores de
+  inicializacion y ejecucion.
+- Hacer una partida suficientemente larga para probar oleadas, elite, drops y
+  el escalado temporal.
+- Si se agregan pruebas automatizadas del dominio, centrar los casos en el
+  bloqueo irreversible, los pesos por progreso, las rarezas disponibles y los
+  limites/efectos de las pasivas.
+- Medir rendimiento solo si el catalogo crece lo suficiente como para comparar
+  boletos replicados con un arbol de sumas ponderadas.
 
 ## 7. Conclusion
 
-Codigo Critico ya aplica estructuras de DeSiGNAR a problemas concretos: un
-arbol general para mejoras, un arbol aleatorizado para el conjunto de variantes,
-un QuadTree para consultas espaciales, Merge Sort para el ranking y un HashMap
-para el indice de estadisticas.
+Codigo Critico aplica DeSiGNAR a problemas concretos: `MTreeNode` estructura
+las mejoras y las categorias de objetos; `RandomizedTree` representa el sorteo
+ponderado de variantes de enemigos mediante boletos; `QuadTree` atiende
+consultas espaciales; `DynArray` y Merge Sort se usan para el ranking; y
+`HashMap` indexa el catalogo, el inventario y las estadisticas.
 
-Para cumplir plenamente los nuevos requisitos, el cambio conceptual principal
-esta en la generacion de enemigos: actualmente el `RandomizedTree` registra
-variantes, pero no calcula sus probabilidades dinamicas. La propuesta mas
-completa es un arbol aleatorizado ponderado con sumas de subarbol, dejando claro
-que esa capacidad tendria que anadirse a DeSiGNAR o implementarse como una
-extension basada en sus arboles.
+Las mejoras excluyentes, la distribucion progresiva de enemigos y el sistema
+de objetos pasivos estan implementados. Para el volumen actual, los boletos
+replicados aprovechan la seleccion por rango de `RandomizedTree` sin cambiar la
+implementacion de DeSiGNAR. Si el conjunto de variantes crece, un arbol
+aleatorizado con sumas de pesos por subarbol seria una evolucion razonable, no
+un requisito para que el sistema actual funcione.
 
-El sistema de objetos pasivos seria una mecanica nueva. Un catalogo con
-`HashMap`, una jerarquia de categorias con `MTreeNode` y un inventario de
-acumulaciones con `HashMap` asignan una estructura distinta a cada operacion:
-buscar definiciones, recorrer categorias y consultar/actualizar posesiones.
-
-La meta no es colocar arboles por todas partes, sino demostrar que cada
-estructura resuelve una necesidad real del juego y que su costo y sus
-operaciones estan tecnicamente justificados.
+El trabajo de validacion que queda es comprobar el comportamiento de estas
+mecanicas en una ejecucion actual y medir que las frecuencias y efectos
+observados concuerden con su configuracion. La meta no es colocar arboles por
+todas partes, sino demostrar que cada estructura resuelve una necesidad real y
+que su costo y operaciones estan tecnicamente justificados.
 
 ## Referencias del proyecto
 

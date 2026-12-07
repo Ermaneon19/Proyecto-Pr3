@@ -11,6 +11,7 @@
 #include <point2D.hpp>
 #include <quadtree.hpp>
 #include <mtreenode.hpp>
+#include <map.hpp>
 #include <randomizedtree.hpp>
 
 #include <godot_cpp/classes/camera3d.hpp>
@@ -179,13 +180,58 @@ struct Pickup {
 	float t = 0.0f;
 	bool core = false;
 	bool heal = false;
+	bool item = false;
 	bool attracted = false;
+	int item_id = -1;
 };
 
 enum PickupKind {
 	PK_XP,
 	PK_CORE,
 	PK_HEAL,
+	PK_ITEM,
+};
+
+enum PassiveCategory {
+	PC_ATTACK,
+	PC_DEFENSE,
+	PC_UTILITY,
+	PC_COUNT
+};
+
+enum PassiveRarity {
+	PR_COMMON,
+	PR_RARE,
+	PR_EPIC,
+	PR_COUNT
+};
+
+enum PassiveEffect {
+	PE_DAMAGE,
+	PE_CRIT_CHANCE,
+	PE_PROJECTILE,
+	PE_MAX_HP,
+	PE_DAMAGE_REDUCTION,
+	PE_SHIELD,
+	PE_MAGNET,
+	PE_CORE_MULT,
+	PE_SPEED
+};
+
+struct PassiveItemDef {
+	const char *name = "";
+	const char *description = "";
+	PassiveCategory category = PC_ATTACK;
+	PassiveRarity rarity = PR_COMMON;
+	PassiveEffect effect = PE_DAMAGE;
+	int max_stacks = 1;
+	float value = 0.0f;
+	godot::Color color;
+};
+
+struct PassiveItemStack {
+	int item_id = -1;
+	int stacks = 0;
 };
 
 // Jarron rompible: al golpearlo suelta botiquines.
@@ -269,6 +315,9 @@ public:
 	bool skill_unlocked(int id) const;
 	bool skill_branch_closed(int id) const;
 	const Designar::MTreeNode<int> *get_skill_tree() const { return skill_tree_root; }
+	const std::vector<PassiveItemStack> &get_passive_inventory() const { return passive_inventory; }
+	const PassiveItemDef *get_passive_item(int id) const { return passive_catalog.search(id); }
+	int passive_inventory_revision = 0;
 
 	// --- Acciones desde el HUD ---
 	void choose_skill(int option_index);
@@ -311,6 +360,10 @@ private:
 	int pending_levels = 0;
 	float dead_timer = 0.0f;
 	Designar::MTreeNode<int> *skill_tree_root = nullptr;
+	Designar::MTreeNode<int> *passive_tree_root = nullptr;
+	Designar::HashMap<int, PassiveItemDef> passive_catalog;
+	Designar::HashMap<int, size_t> passive_inventory_index;
+	std::vector<PassiveItemStack> passive_inventory;
 
 	static constexpr float BOSS_ARENA_HALF_EXTENT = 20.0f;
 	static constexpr float BOSS_ARENA_WALL_HEIGHT = 4.0f;
@@ -318,6 +371,9 @@ private:
 
 	// DeSiGNAR RandTree registra las variantes desbloqueadas; el sorteo ponderado es explícito.
 	Designar::RandomizedTree<int> unlocked_variants;
+	Designar::RandomizedTree<int> enemy_spawn_tickets;
+	int enemy_spawn_time_tier = -1;
+	int enemy_spawn_variant_count = -1;
 	bool breach_open = false;
 	bool breach_resolved = false;
 	bool boss_active = false;
@@ -358,6 +414,8 @@ private:
 	void build_batches();
 	void init_damage_labels();
 	void build_skill_tree();
+	void build_passive_catalog();
+	void rebuild_enemy_spawn_distribution();
 	Designar::MTreeNode<int> *find_skill_node(int id) const;
 	void collect_skill_options(const Designar::MTreeNode<int> *node);
 	bool can_purchase_skill(int id) const;
@@ -365,6 +423,8 @@ private:
 	void apply_skill(int id);
 	void unlock_enemy_variants();
 	int choose_enemy_variant();
+	int choose_passive_item();
+	void apply_passive_item(int id);
 	void update_breach();
 	void enter_breach();
 	void finish_boss(bool won);
@@ -393,7 +453,7 @@ private:
 
 	void spawn_enemy(bool elite, float minutes, bool boss = false);
 	void damage_enemy(int index, float amount, bool crit = false);
-	void spawn_pickup(const godot::Vector3 &pos, int kind, float value);
+	void spawn_pickup(const godot::Vector3 &pos, int kind, float value, int item_id = -1);
 	void collect(const Pickup &p);
 	void open_levelup();
 	void on_player_died();

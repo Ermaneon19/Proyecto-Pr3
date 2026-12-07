@@ -129,6 +129,8 @@ void Hud::build_top() {
 
 	abilities_label = ui::label("", 15, Color(0.8f, 0.9f, 1.0f));
 	left->add_child(abilities_label);
+	passives_label = ui::label("PASIVAS: ninguna", 13, ui::MUTED);
+	left->add_child(passives_label);
 
 	// --- Centro: cronometro y avisos ---
 	VBoxContainer *center = memnew(VBoxContainer);
@@ -199,6 +201,41 @@ void Hud::_process(double p_delta) {
 	if (cores != last_cores) {
 		last_cores = cores;
 		cores_label->set_text(vformat("NUCLEOS %d", game->available_cores()));
+	}
+	if (game->passive_inventory_revision != last_passive_inventory_revision) {
+		last_passive_inventory_revision = game->passive_inventory_revision;
+		String category_text[PC_COUNT] = { "ATQ", "DEF", "UTL" };
+		bool category_has_items[PC_COUNT] = {};
+		String inventory_text = "PASIVAS";
+		bool has_items = false;
+		for (const PassiveItemStack &stack : game->get_passive_inventory()) {
+			const PassiveItemDef *def = game->get_passive_item(stack.item_id);
+			if (def == nullptr || stack.stacks <= 0) {
+				continue;
+			}
+			const int category = int(def->category);
+			if (category < 0 || category >= PC_COUNT) {
+				continue;
+			}
+			if (!category_has_items[category]) {
+				category_text[category] += ": ";
+				category_has_items[category] = true;
+			} else {
+				category_text[category] += ", ";
+			}
+			category_text[category] += vformat("%s x%d", String::utf8(def->name), stack.stacks);
+			has_items = true;
+		}
+		if (!has_items) {
+			inventory_text += ": ninguna";
+		} else {
+			for (int category = 0; category < PC_COUNT; category++) {
+				if (category_has_items[category]) {
+					inventory_text += "\n" + category_text[category];
+				}
+			}
+		}
+		passives_label->set_text(inventory_text);
 	}
 
 	// Vida
