@@ -1,5 +1,6 @@
 #include "hud.h"
 
+#include "audio_manager.h"
 #include "game.h"
 #include "game_data.h"
 #include "mesh_util.h"
@@ -453,6 +454,7 @@ void Hud::show_levelup() {
 
 void Hud::hide_levelup() {
 	levelup_layer->set_visible(false);
+	AudioManager::stop_sfx(this, SFX_LEVEL_UP);
 }
 
 // ---------------------------------------------------------------- pausa
