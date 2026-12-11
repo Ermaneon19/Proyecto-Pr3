@@ -1,4 +1,5 @@
 // Punto de entrada de la GDExtension: registra las clases C++ en Godot.
+#include "audio_manager.h"
 #include "game.h"
 #include "hud.h"
 #include "player.h"
@@ -15,6 +16,7 @@ static void initialize_codigo_critico(ModuleInitializationLevel p_level) {
 	if (p_level != MODULE_INITIALIZATION_LEVEL_SCENE) {
 		return;
 	}
+	GDREGISTER_CLASS(cc::AudioManager);
 	GDREGISTER_CLASS(cc::Player);
 	GDREGISTER_CLASS(cc::Hud);
 	GDREGISTER_CLASS(cc::Game);

@@ -1,5 +1,6 @@
 #include "game.h"
 
+#include "audio_manager.h"
 #include "game_data.h"
 #include "hud.h"
 #include "mesh_util.h"
@@ -787,6 +788,7 @@ void Game::_ready() {
 
 	get_tree()->set_pause(false);
 	state = PLAYING;
+	AudioManager::play_music(this, MUSIC_AMBIENT);
 }
 
 void Game::build_world() {
@@ -957,8 +959,27 @@ void Game::_process(double p_delta) {
 
 	update_fx(delta);
 	update_damage_labels(delta);
+	if (state == PLAYING || state == BOSS) {
+		update_music();
+	}
 	update_camera(delta);
 	render();
+}
+
+void Game::update_music() {
+	if (state == DEAD) {
+		return;
+	}
+	bool threat_active = (state == BOSS) || boss_active;
+	if (!threat_active) {
+		for (const Enemy &e : enemies) {
+			if (e.alive && (e.elite || e.boss)) {
+				threat_active = true;
+				break;
+			}
+		}
+	}
+	AudioManager::play_music(this, threat_active ? MUSIC_THREAT : MUSIC_AMBIENT);
 }
 
 void Game::update_camera(float delta) {
@@ -995,6 +1016,7 @@ void Game::update_player(float delta) {
 	if (in->is_action_just_pressed("dash") && player->try_dash(dir)) {
 		add_fx(FX_RING, pos, pos, Color(0.4f, 0.9f, 1.0f, 0.5f), 0.3f, 0.3f, 2.2f, 2.5f);
 		dash_trail_timer = 0.0f;
+		AudioManager::play_sfx(this, SFX_DASH);
 	}
 
 	if (player->dash_time > 0.0f) {
@@ -1067,6 +1089,7 @@ void Game::update_weapons(float delta) {
 				bullets.push_back(b);
 			}
 			add_fx(FX_SPHERE, from, from, Color(1.0f, 0.8f, 0.4f, 0.8f), 0.06f, 0.12f, 0.3f, 4.0f); // fogonazo
+			AudioManager::play_sfx(this, SFX_LASER);
 		}
 	}
 
@@ -2025,11 +2048,16 @@ void Game::collect(const Pickup &p) {
 		return;
 	}
 	xp += p.value;
+	bool leveled_up = false;
 	while (xp >= xp_next) {
 		xp -= xp_next;
 		level++;
 		xp_next = 4.0f + (level - 1) * 5.0f;
 		pending_levels++;
+		leveled_up = true;
+	}
+	if (leveled_up) {
+		AudioManager::play_sfx(this, SFX_LEVEL_UP);
 	}
 	if (pending_levels > 0 && state == PLAYING) {
 		open_levelup();
@@ -2107,6 +2135,8 @@ void Game::on_player_died() {
 		return;
 	}
 	state = DEAD;
+	AudioManager::play_music(this, MUSIC_DEATH);
+	AudioManager::play_sfx(this, SFX_DEATH);
 	const int unspent_cores = int(std::floor(run_cores));
 	// Aqui se empareja el nombre registrado con el puntaje final.
 	GameData::get().add_run_result(score(), unspent_cores, run_time, kills, level);

@@ -447,6 +447,7 @@ private:
 	void damage_jars(const godot::Vector3 &pos, float radius);
 	void update_fx(float delta);
 	void update_damage_labels(float delta);
+	void update_music();
 	void remove_dead();
 	void render();
 	void render_enemy(const Enemy &e);
