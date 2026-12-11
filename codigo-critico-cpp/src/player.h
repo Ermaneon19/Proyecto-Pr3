@@ -29,6 +29,7 @@ public:
 	float shield = 0.0f;
 	float shield_max = 0.0f;
 	float shield_delay = 0.0f;
+	float temporary_shield_time = 0.0f;
 
 	// --- Impulso / dash (habilidad activa) ---
 	float dash_cd = 0.0f;

@@ -30,6 +30,26 @@ using namespace godot;
 namespace cc {
 
 static const Vector3 CAM_OFFSET(0, 15, 10);
+static const Vector2 BOSS_HAZARD_OFFSETS[] = {
+	Vector2(-7.0f, -6.0f),
+	Vector2(7.0f, 5.0f),
+	Vector2(-6.0f, 7.0f),
+	Vector2(7.0f, -7.0f),
+	Vector2(-8.0f, 1.0f),
+	Vector2(1.0f, 12.0f),
+	Vector2(12.0f, -1.0f),
+	Vector2(-12.0f, 9.0f),
+};
+static constexpr float BOSS_HAZARD_RADIUS = 3.2f;
+static constexpr float PLASMA_GRENADE_RADIUS = 8.5f;
+static constexpr float JAR_OPEN_SECONDS = 2.0f;
+static constexpr float JAR_INTERACTION_RADIUS = 1.8f;
+static constexpr float JAR_STATIONARY_STEP = 0.02f;
+static constexpr float JAR_TRAP_CHANCE = 0.2f;
+static constexpr float JAR_TRAP_DAMAGE = 10.0f;
+static constexpr float JAR_TRAP_SLOW_MULTIPLIER = 0.7f;
+static constexpr float JAR_TRAP_SLOW_SECONDS = 4.0f;
+static constexpr float JAR_TRAP_CORE_LOSS = 3.0f;
 
 const UpgradeDef Game::UPGRADES[U_COUNT] = {
 	{ "Calibre mayor", "+20% dano de todas las armas", 99, false },
@@ -786,8 +806,11 @@ void Game::_ready() {
 	hud->game = this;
 	add_child(hud);
 
-	get_tree()->set_pause(false);
-	state = PLAYING;
+	state = autoplay ? PLAYING : TUTORIAL;
+	get_tree()->set_pause(!autoplay);
+	if (!autoplay) {
+		hud->show_tutorial();
+	}
 	AudioManager::play_music(this, MUSIC_AMBIENT);
 }
 
@@ -881,7 +904,7 @@ void Game::build_batches() {
 	lit_box.init(world, box, lit, MAX_ENEMIES * 36 + 512);
 	lit_cone.init(world, cone, lit, MAX_ENEMIES * 8 + 64);
 	lit_gem.init(world, gem, lit, 700);
-	add_sphere.init(world, fx_sphere, add, 500);
+	add_sphere.init(world, fx_sphere, add, MAX_ENEMIES * 4 + 500);
 	add_box.init(world, box, add, MAX_ENEMIES * 22 + 800);
 	add_cyl.init(world, cyl, add, 128);
 }
@@ -915,7 +938,7 @@ void Game::_process(double p_delta) {
 		update_player(delta);
 		if (state == PLAYING) {
 			update_spawning(delta);
-			update_breach();
+			update_breach(delta);
 		}
 		if (state == PLAYING) {
 			update_weapons(delta);
@@ -938,6 +961,7 @@ void Game::_process(double p_delta) {
 			update_missiles(delta);
 			update_shots(delta);
 			update_strikes(delta);
+			update_boss_hazards(delta);
 			remove_dead();
 		}
 		if (boss_defeated || boss_failed) {
@@ -998,6 +1022,9 @@ void Game::update_camera(float delta) {
 }
 
 void Game::update_player(float delta) {
+	player->temporary_shield_time = std::max(0.0f, player->temporary_shield_time - delta);
+	const float movement_multiplier = player_slow_time > 0.0f ? JAR_TRAP_SLOW_MULTIPLIER : 1.0f;
+	player_slow_time = std::max(0.0f, player_slow_time - delta);
 	Input *in = Input::get_singleton();
 	Vector2 v = in->get_vector("move_left", "move_right", "move_up", "move_down");
 	Vector3 dir(v.x, 0, v.y);
@@ -1018,11 +1045,14 @@ void Game::update_player(float delta) {
 		dash_trail_timer = 0.0f;
 		AudioManager::play_sfx(this, SFX_DASH);
 	}
+	if (in->is_action_just_pressed("plasma_grenade")) {
+		use_plasma_grenade();
+	}
 
 	if (player->dash_time > 0.0f) {
 		player->dash_time -= delta;
 		Vector3 before = pos;
-		pos += player->dash_dir * (player->speed * 4.2f * delta);
+		pos += player->dash_dir * (player->speed * movement_multiplier * 4.2f * delta);
 		dash_trail_timer -= delta;
 		if (dash_trail_timer <= 0.0f) {
 			dash_trail_timer = 0.02f;
@@ -1030,7 +1060,7 @@ void Game::update_player(float delta) {
 			add_dash_trail = true;
 		}
 	} else {
-		pos += dir * (player->speed * delta);
+		pos += dir * (player->speed * movement_multiplier * delta);
 	}
 	if (state == BOSS) {
 		const float limit = BOSS_ARENA_HALF_EXTENT - BOSS_ARENA_WALL_THICKNESS * 0.5f - 0.45f;
@@ -1055,6 +1085,44 @@ void Game::update_player(float delta) {
 	target_index = nearest_enemy(pos, 18.0f);
 	bool has_target = target_index >= 0;
 	player->animate(dir, has_target, has_target ? enemies[target_index].pos : Vector3(), delta);
+}
+
+void Game::use_plasma_grenade() {
+	if (!player->alive) {
+		return;
+	}
+	if (plasma_grenades <= 0) {
+		hud->toast("No quedan granadas de plasma.");
+		return;
+	}
+
+	plasma_grenades--;
+	const Vector3 center = player->get_position();
+	const float radius_squared = PLASMA_GRENADE_RADIUS * PLASMA_GRENADE_RADIUS;
+	for (int i = 0; i < int(enemies.size()); i++) {
+		Enemy &enemy = enemies[i];
+		const float distance_squared = dist2_xz(enemy.pos, center);
+		if (!enemy.alive || distance_squared > radius_squared) {
+			continue;
+		}
+
+		const float damage = enemy.elite ? enemy.hp * 0.5f : enemy.hp;
+		damage_enemy(i, damage, false, 0.25f, false);
+
+		Vector3 away = enemy.pos - center;
+		away.y = 0.0f;
+		const float distance = std::sqrt(distance_squared);
+		away = distance > 0.001f ? away / distance : Vector3(1, 0, 0);
+		const float falloff = 1.0f - distance / PLASMA_GRENADE_RADIUS;
+		enemy.knock += away * (14.0f * falloff);
+	}
+
+	add_fx(FX_RING, center, center, Color(0.2f, 0.8f, 1.0f, 0.9f),
+			0.65f, 0.7f, PLASMA_GRENADE_RADIUS, 5.0f);
+	add_fx(FX_SPHERE, center + Vector3(0, 0.8f, 0), center,
+			Color(0.35f, 0.85f, 1.0f, 0.65f), 0.45f, 0.5f, 4.5f, 4.0f);
+	shake = std::max(shake, 0.55f);
+	hud->toast(vformat("Onda de plasma! Granadas restantes: %d", plasma_grenades));
 }
 
 // ---------------------------------------------------------------- armas / habilidades
@@ -1130,11 +1198,6 @@ void Game::update_weapons(float delta) {
 					damage_enemy(i, drone_dmg);
 				}
 			});
-			for (int j = int(jars.size()) - 1; j >= 0; j--) {
-				if (jars[j].flash <= 0.0f && dist2_xz(jars[j].pos, dpos) < 0.9f * 0.9f) {
-					hit_jar(j);
-				}
-			}
 		}
 	}
 
@@ -1162,7 +1225,6 @@ void Game::update_weapons(float delta) {
 					damage_enemy(i, nova_dmg);
 				}
 			});
-			damage_jars(pos, radius);
 			add_fx(FX_RING, pos, pos, Color(0.35f, 0.75f, 1.0f, 0.55f), 0.4f, 0.6f, radius, 2.5f);
 			add_fx(FX_SPHERE, pos + Vector3(0, 1, 0), pos, Color(0.4f, 0.8f, 1.0f, 0.35f), 0.25f, 0.5f, radius * 0.6f, 2.0f);
 			shake = std::max(shake, 0.15f);
@@ -1238,7 +1300,6 @@ void Game::explode(const Vector3 &pos, float radius, float dmg, const Color &col
 			damage_enemy(i, dmg);
 		}
 	});
-	damage_jars(pos, radius);
 	Vector3 c(pos.x, 0.5f, pos.z);
 	add_fx(FX_SPHERE, c, c, color, 0.35f, 0.3f, radius, 5.0f);
 	add_fx(FX_RING, c, c, Color(color.r, color.g, color.b, 0.4f), 0.4f, 0.4f, radius * 1.25f, 2.0f);
@@ -1380,48 +1441,134 @@ int Game::choose_passive_item() {
 	return items[irand(int(items.size()))];
 }
 
-void Game::apply_passive_item(int id) {
+bool Game::equip_passive_item(int id) {
 	const PassiveItemDef *def = passive_catalog.search(id);
 	if (def == nullptr) {
 		UtilityFunctions::push_error(vformat("Objeto pasivo invalido: %d", id));
-		return;
+		return false;
+	}
+	size_t *stack_index = passive_inventory_index.search(id);
+	if (stack_index == nullptr) {
+		if (passive_inventory.size() >= 3) {
+			return false;
+		}
+		passive_inventory.push_back({ id, 0, 0.0f });
+		const size_t index = passive_inventory.size() - 1;
+		stack_index = passive_inventory_index.insert(id, index);
+		if (stack_index == nullptr) {
+			passive_inventory.pop_back();
+			UtilityFunctions::push_error(vformat("No se pudo indexar el objeto pasivo %d.", id));
+			return false;
+		}
+	}
+	PassiveItemStack &stack = passive_inventory[*stack_index];
+	if (stack.stacks >= def->max_stacks) {
+		return false;
+	}
+	stack.applied_value += apply_passive_item(id);
+	stack.stacks++;
+	passive_inventory_revision++;
+	return true;
+}
+
+float Game::apply_passive_item(int id) {
+	const PassiveItemDef *def = passive_catalog.search(id);
+	if (def == nullptr) {
+		UtilityFunctions::push_error(vformat("Objeto pasivo invalido: %d", id));
+		return 0.0f;
 	}
 	switch (def->effect) {
 		case PE_DAMAGE:
 			player->damage *= 1.0f + def->value;
-			break;
+			return def->value;
 		case PE_CRIT_CHANCE:
+		{
+			const float previous = player->crit_chance;
 			player->crit_chance = std::min(0.75f, player->crit_chance + def->value);
-			break;
+			return player->crit_chance - previous;
+		}
 		case PE_PROJECTILE:
 			player->projectiles += int(def->value);
-			break;
+			return float(int(def->value));
 		case PE_MAX_HP: {
 			const float previous_max_hp = player->max_hp;
 			player->max_hp *= 1.0f + def->value;
 			player->heal(player->max_hp - previous_max_hp);
-			break;
+			return def->value;
 		}
 		case PE_DAMAGE_REDUCTION:
+		{
+			const float previous = player->damage_reduction;
 			player->damage_reduction = std::min(0.5f, player->damage_reduction + def->value);
-			break;
+			return player->damage_reduction - previous;
+		}
 		case PE_SHIELD:
 			player->shield_max += def->value;
 			player->shield += def->value;
-			break;
+			return def->value;
 		case PE_MAGNET:
 			player->magnet_radius *= 1.0f + def->value;
-			break;
+			return def->value;
 		case PE_CORE_MULT:
 			player->core_mult *= 1.0f + def->value;
-			break;
+			return def->value;
 		case PE_SPEED:
 			player->speed *= 1.0f + def->value;
+			return def->value;
+	}
+	return 0.0f;
+}
+
+void Game::remove_passive_item(const PassiveItemStack &stack) {
+	const PassiveItemDef *def = passive_catalog.search(stack.item_id);
+	if (def == nullptr) {
+		UtilityFunctions::push_error(vformat("Objeto pasivo invalido al reemplazarlo: %d", stack.item_id));
+		return;
+	}
+	switch (def->effect) {
+		case PE_DAMAGE:
+			for (int i = 0; i < stack.stacks; i++) {
+				player->damage /= 1.0f + def->value;
+			}
+			break;
+		case PE_CRIT_CHANCE:
+			player->crit_chance = std::max(0.0f, player->crit_chance - stack.applied_value);
+			break;
+		case PE_PROJECTILE:
+			player->projectiles = std::max(1, player->projectiles - int(stack.applied_value));
+			break;
+		case PE_MAX_HP:
+			for (int i = 0; i < stack.stacks; i++) {
+				player->max_hp /= 1.0f + def->value;
+			}
+			player->hp = std::min(player->hp, player->max_hp);
+			break;
+		case PE_DAMAGE_REDUCTION:
+			player->damage_reduction = std::max(0.0f, player->damage_reduction - stack.applied_value);
+			break;
+		case PE_SHIELD:
+			player->shield_max = std::max(0.0f, player->shield_max - stack.applied_value);
+			player->shield = std::clamp(player->shield - stack.applied_value, 0.0f, player->shield_max);
+			break;
+		case PE_MAGNET:
+			for (int i = 0; i < stack.stacks; i++) {
+				player->magnet_radius /= 1.0f + def->value;
+			}
+			break;
+		case PE_CORE_MULT:
+			for (int i = 0; i < stack.stacks; i++) {
+				player->core_mult /= 1.0f + def->value;
+			}
+			break;
+		case PE_SPEED:
+			for (int i = 0; i < stack.stacks; i++) {
+				player->speed /= 1.0f + def->value;
+			}
 			break;
 	}
 }
 
-void Game::update_breach() {
+void Game::update_breach(float delta) {
 	if (!breach_open && !breach_resolved && score() >= 1000) {
 		const Vector3 origin = player->get_position();
 		bool found = false;
@@ -1444,10 +1591,23 @@ void Game::update_breach() {
 			breach_pos = origin + Vector3(12.0f, 0, 0);
 		}
 		breach_open = true;
-		hud->toast("Brecha abierta! Entra para enfrentar al guardian.");
+		breach_time_remaining = 15.0f;
+		hud->toast("Portal abierto! Encuentralo y entra en 15 segundos.");
 		add_fx(FX_RING, breach_pos, breach_pos, Color(0.7f, 0.25f, 1.0f, 0.8f), 1.2f, 0.4f, 4.0f, 5.0f);
 	}
-	if (breach_open && (autoplay || dist2_xz(player->get_position(), breach_pos) < 2.5f * 2.5f)) {
+
+	if (!breach_open) {
+		return;
+	}
+	breach_time_remaining -= delta;
+	if (breach_time_remaining <= 0.0f) {
+		breach_time_remaining = 0.0f;
+		breach_open = false;
+		breach_resolved = true;
+		hud->toast("El portal del guardian se ha cerrado.");
+		return;
+	}
+	if (autoplay || dist2_xz(player->get_position(), breach_pos) < 2.5f * 2.5f) {
 		enter_breach();
 	}
 }
@@ -1479,14 +1639,12 @@ void Game::finish_boss(bool won) {
 	if (!boss_active) {
 		return;
 	}
+	const int reward_item_id = won ? choose_passive_item() : -1;
 	enemies.clear();
-	enemies = std::move(arena_enemies);
-	player->set_position(arena_return_pos);
-	camera->set_position(arena_return_pos + CAM_OFFSET);
-	player->alive = true;
 	if (won) {
-		run_cores += 100.0f;
-		hud->toast("Jefe derrotado! +100 nucleos.");
+		run_cores += 12.0f;
+		plasma_grenades++;
+		hud->toast("Jefe derrotado! +12 nucleos y +1 granada de plasma.");
 	} else {
 		run_cores = 0.0f;
 		player->hp = player->max_hp * 0.5f;
@@ -1497,12 +1655,62 @@ void Game::finish_boss(bool won) {
 	shots.clear();
 	strikes.clear();
 	breach_open = false;
+	breach_time_remaining = 0.0f;
 	breach_resolved = true;
 	boss_active = false;
 	boss_defeated = false;
 	boss_failed = false;
 	target_index = -1;
+	if (reward_item_id >= 0) {
+		pending_passive_item_id = reward_item_id;
+		if (!autoplay) {
+			state = PASSIVE_REWARD;
+			get_tree()->set_pause(true);
+			hud->show_passive_reward(reward_item_id);
+			return;
+		}
+		equip_passive_item(reward_item_id);
+	}
+	return_from_boss(won);
 	state = PLAYING;
+}
+
+void Game::return_from_boss(bool victory) {
+	enemies.clear();
+	enemies = std::move(arena_enemies);
+	player->set_position(arena_return_pos);
+	camera->set_position(arena_return_pos + CAM_OFFSET);
+	player->alive = true;
+	if (!victory) {
+		return;
+	}
+
+	player->hp = player->max_hp;
+	player->temporary_shield_time = 3.0f;
+	constexpr float SWEEP_RADIUS = 14.0f;
+	const float radius_squared = SWEEP_RADIUS * SWEEP_RADIUS;
+	for (Enemy &enemy : enemies) {
+		if (!enemy.alive) {
+			continue;
+		}
+		Vector3 away(enemy.pos.x - arena_return_pos.x, 0, enemy.pos.z - arena_return_pos.z);
+		const float distance_squared = away.length_squared();
+		if (distance_squared >= radius_squared) {
+			continue;
+		}
+		const float distance = std::sqrt(distance_squared);
+		if (distance < 0.001f) {
+			const float angle = frand() * TAU;
+			away = Vector3(std::cos(angle), 0, std::sin(angle));
+		} else {
+			away = away / distance;
+		}
+		const float falloff = 1.0f - distance / SWEEP_RADIUS;
+		enemy.knock = away * (70.0f * (0.45f + 0.55f * falloff));
+	}
+	add_fx(FX_RING, arena_return_pos, arena_return_pos, Color(0.25f, 0.75f, 1.0f, 0.8f),
+			0.9f, 1.0f, SWEEP_RADIUS, 3.0f);
+	hud->toast("Vida restaurada! Barrido y escudo por 3 segundos.");
 }
 
 void Game::spawn_enemy(bool elite, float minutes, bool boss) {
@@ -1570,11 +1778,12 @@ void Game::spawn_enemy(bool elite, float minutes, bool boss) {
 	}
 	if (boss) {
 		e.max_hp = 900.0f + score() * 0.4f;
-		e.speed = 2.8f;
+		e.speed = 4.2f;
 		e.radius = 1.45f;
 		e.contact_dps = 26.0f;
 		e.scale = 2.7f;
 		e.xp = 0.0f;
+		e.shoot_cd = 0.9f;
 	}
 	e.variant = uint8_t(choose_enemy_variant());
 	switch (e.variant) {
@@ -1639,7 +1848,32 @@ void Game::update_enemies(float delta) {
 		Vector3 dir = dist > 0.001f ? Vector3(dx / dist, 0, dz / dist) : Vector3();
 		Vector3 move = dir;
 
-		if (e.type == E_SPITTER) {
+		if (e.boss && state == BOSS) {
+			if (dist < 5.0f) {
+				move = dir * -0.55f;
+			} else if (dist < 9.0f) {
+				move = Vector3(-dir.z, 0, dir.x) * 0.65f;
+			} else {
+				move = dir * 0.9f;
+			}
+
+			e.shoot_cd -= delta;
+			if (e.shoot_cd <= 0.0f && dist < 24.0f) {
+				e.shoot_cd = 1.35f;
+				const float aim_angle = std::atan2(dir.z, dir.x);
+				for (int spread = -1; spread <= 1; spread++) {
+					const float angle = aim_angle + float(spread) * 0.2f;
+					const Vector3 shot_dir(std::cos(angle), 0, std::sin(angle));
+					EnemyShot shot;
+					shot.pos = e.pos + Vector3(0, 1.5f, 0) + shot_dir * 1.6f;
+					shot.vel = shot_dir * 11.0f;
+					shot.damage = 14.0f;
+					shot.life = 4.0f;
+					shot.boss_shot = true;
+					shots.push_back(shot);
+				}
+			}
+		} else if (e.type == E_SPITTER) {
 			// Mantiene la distancia y escupe acido.
 			if (dist < 7.0f) {
 				move = dir * -0.7f;
@@ -1700,7 +1934,22 @@ void Game::update_enemies(float delta) {
 	}
 }
 
-void Game::damage_enemy(int index, float amount, bool crit) {
+void Game::update_boss_hazards(float delta) {
+	const Vector3 player_pos = player->get_position();
+	const float reach = BOSS_HAZARD_RADIUS + 0.45f;
+	const float reach_squared = reach * reach;
+	for (const Vector2 &offset : BOSS_HAZARD_OFFSETS) {
+		const Vector3 hazard_pos = boss_arena_pos + Vector3(offset.x, 0, offset.y);
+		if (dist2_xz(player_pos, hazard_pos) >= reach_squared) {
+			continue;
+		}
+		if (player->take_damage(18.0f * delta)) {
+			on_player_died();
+		}
+	}
+}
+
+void Game::damage_enemy(int index, float amount, bool crit, float xp_multiplier, bool allow_core_drop) {
 	Enemy &e = enemies[index];
 	if (!e.alive) {
 		return;
@@ -1725,19 +1974,17 @@ void Game::damage_enemy(int index, float amount, bool crit) {
 	}
 	if (e.elite) {
 		elite_kills++;
-		spawn_pickup(pos, PK_XP, 10.0f);
-		for (int i = 0; i < 8; i++) {
-			spawn_pickup(pos + Vector3(frange(-1.5f, 1.5f), 0, frange(-1.5f, 1.5f)), PK_CORE, 1.0f);
-		}
-		const int item_id = choose_passive_item();
-		if (item_id >= 0) {
-			spawn_pickup(pos + Vector3(0.7f, 0, 0.5f), PK_ITEM, 0.0f, item_id);
+		spawn_pickup(pos, PK_XP, 10.0f * xp_multiplier);
+		if (allow_core_drop) {
+			for (int i = 0; i < 8; i++) {
+				spawn_pickup(pos + Vector3(frange(-1.5f, 1.5f), 0, frange(-1.5f, 1.5f)), PK_CORE, 1.0f);
+			}
 		}
 		shake = 0.8f;
 		add_fx(FX_RING, pos, pos, Color(1.0f, 0.3f, 0.3f, 0.6f), 0.5f, 0.5f, 6.0f, 3.0f);
 	} else {
-		spawn_pickup(pos, PK_XP, e.xp);
-		if (frand() < (e.type == E_BEETLE ? 0.35f : 0.12f)) {
+		spawn_pickup(pos, PK_XP, e.xp * xp_multiplier);
+		if (allow_core_drop && frand() < (e.type == E_BEETLE ? 0.35f : 0.12f)) {
 			spawn_pickup(pos + Vector3(0.4f, 0, 0.3f), PK_CORE, 1.0f);
 		}
 	}
@@ -1785,28 +2032,6 @@ void Game::update_bullets(float delta) {
 					dead = true;
 				}
 			});
-			// Jarrones: se registran con id negativo para que una bala perforante no los golpee dos veces.
-			for (int j = int(jars.size()) - 1; j >= 0 && !dead; j--) {
-				if (dist2_xz(jars[j].pos, bl.pos) >= 0.75f * 0.75f) {
-					continue;
-				}
-				int jid = -jars[j].id;
-				bool seen = false;
-				for (int h = 0; h < bl.hit_count; h++) {
-					seen = seen || bl.hit_ids[h] == jid;
-				}
-				if (seen) {
-					continue;
-				}
-				if (bl.hit_count < 8) {
-					bl.hit_ids[bl.hit_count++] = jid;
-				}
-				hit_jar(j);
-				bl.pierce_left--;
-				if (bl.pierce_left < 0) {
-					dead = true;
-				}
-			}
 		}
 		if (dead) {
 			bullets[b] = bullets.back();
@@ -1852,7 +2077,10 @@ void Game::update_shots(float delta) {
 		if (!dead && dist2_xz(sh.pos, p) < 0.65f * 0.65f) {
 			dead = true;
 			if (player->alive && player->dash_time <= 0.0f) {
-				add_fx(FX_SPHERE, sh.pos, sh.pos, Color(0.5f, 1.0f, 0.3f, 0.7f), 0.2f, 0.2f, 0.9f, 3.0f);
+				const Color hit_color = sh.boss_shot
+						? Color(0.85f, 0.3f, 1.0f, 0.75f)
+						: Color(0.5f, 1.0f, 0.3f, 0.7f);
+				add_fx(FX_SPHERE, sh.pos, sh.pos, hit_color, 0.2f, 0.2f, 0.9f, 3.0f);
 				if (player->take_damage(sh.damage)) {
 					on_player_died();
 				}
@@ -1878,7 +2106,7 @@ void Game::update_strikes(float delta) {
 	}
 }
 
-// ---------------------------------------------------------------- jarrones rompibles
+// ---------------------------------------------------------------- jarrones de curacion
 void Game::spawn_jar(float min_dist, float max_dist) {
 	float a = frand() * TAU;
 	float r = frange(min_dist, max_dist);
@@ -1891,9 +2119,13 @@ void Game::spawn_jar(float min_dist, float max_dist) {
 
 void Game::update_jars(float delta) {
 	Vector3 p = player->get_position();
+	const bool player_stationary = jar_player_position_initialized &&
+			dist2_xz(p, jar_player_position) <= JAR_STATIONARY_STEP * JAR_STATIONARY_STEP;
+	jar_player_position = p;
+	jar_player_position_initialized = true;
+
 	for (int i = int(jars.size()) - 1; i >= 0; i--) {
 		Jar &j = jars[i];
-		j.flash = std::max(0.0f, j.flash - delta);
 		j.age += delta;
 		// Los que quedaron muy lejos se retiran para que siempre haya alguno cerca.
 		if (dist2_xz(j.pos, p) > 50.0f * 50.0f) {
@@ -1901,6 +2133,35 @@ void Game::update_jars(float delta) {
 			jars.pop_back();
 		}
 	}
+
+	int nearest_jar = -1;
+	float nearest_distance_squared = JAR_INTERACTION_RADIUS * JAR_INTERACTION_RADIUS;
+	for (int i = 0; i < int(jars.size()); i++) {
+		const float distance_squared = dist2_xz(jars[i].pos, p);
+		if (distance_squared < nearest_distance_squared) {
+			nearest_distance_squared = distance_squared;
+			nearest_jar = i;
+		}
+	}
+
+	for (int i = 0; i < int(jars.size()); i++) {
+		if (i == nearest_jar && player_stationary) {
+			if (jars[i].open_progress <= 0.0f) {
+				hud->toast("Quedate quieto 2 segundos junto al jarron para abrirlo.");
+			}
+			jars[i].open_progress = std::min(JAR_OPEN_SECONDS, jars[i].open_progress + delta);
+		} else {
+			jars[i].open_progress = 0.0f;
+		}
+	}
+	if (nearest_jar >= 0 && player_stationary &&
+			jars[nearest_jar].open_progress >= JAR_OPEN_SECONDS) {
+		const bool trap_spawned = open_jar(nearest_jar);
+		hud->toast(trap_spawned
+				? "Jarron trampa! Evita el cristal luminoso que aparecio."
+				: "Jarron abierto! Recoge su contenido.");
+	}
+
 	jar_timer -= delta;
 	if (jar_timer <= 0.0f) {
 		jar_timer = 2.5f;
@@ -1910,20 +2171,13 @@ void Game::update_jars(float delta) {
 	}
 }
 
-void Game::hit_jar(int index) {
-	Jar &j = jars[index];
-	j.hp -= 1.0f;
-	j.flash = 0.14f;
-	Vector3 pos = j.pos;
+bool Game::open_jar(int index) {
+	const Vector3 pos = jars[index].pos;
 	Vector3 c = pos + Vector3(0, 0.6f, 0);
-	if (j.hp > 0.0f) {
-		add_fx(FX_SPHERE, c, c, Color(0.9f, 0.6f, 0.3f, 0.6f), 0.15f, 0.2f, 0.7f, 2.0f);
-		return;
-	}
 	jars[index] = jars.back();
 	jars.pop_back();
 
-	// Se rompe: siempre un botiquin, a veces dos, y algo de botin extra.
+	// Se abre: siempre un botiquin, a veces dos, y algo de botin extra.
 	spawn_pickup(pos, PK_HEAL, 15.0f);
 	if (frand() < 0.3f) {
 		spawn_pickup(pos + Vector3(frange(-0.8f, 0.8f), 0, frange(-0.8f, 0.8f)), PK_HEAL, 15.0f);
@@ -1932,6 +2186,20 @@ void Game::hit_jar(int index) {
 		spawn_pickup(pos + Vector3(frange(-0.8f, 0.8f), 0, frange(-0.8f, 0.8f)), PK_CORE, 1.0f);
 	}
 	spawn_pickup(pos + Vector3(frange(-0.8f, 0.8f), 0, frange(-0.8f, 0.8f)), PK_XP, 2.0f);
+	const bool trap_spawned = frand() < JAR_TRAP_CHANCE;
+	if (trap_spawned) {
+		Vector3 away = pos - player->get_position();
+		away.y = 0.0f;
+		const float distance = std::sqrt(away.length_squared());
+		if (distance > 0.001f) {
+			away /= distance;
+		} else {
+			const float angle = frand() * TAU;
+			away = Vector3(std::cos(angle), 0, std::sin(angle));
+		}
+		const PickupHazard hazard = static_cast<PickupHazard>(PH_DAMAGE + irand(3));
+		spawn_pickup(pos + away * 1.6f, PK_HAZARD, 0.0f, -1, hazard);
+	}
 	add_fx(FX_SPHERE, c, c, Color(0.85f, 0.5f, 0.25f, 0.8f), 0.3f, 0.3f, 1.5f, 2.5f);
 	add_fx(FX_RING, pos, pos, Color(0.2f, 1.0f, 0.45f, 0.5f), 0.4f, 0.3f, 2.2f, 2.5f);
 	// Fragmentos que salen disparados.
@@ -1940,24 +2208,17 @@ void Game::hit_jar(int index) {
 		Vector3 out(std::cos(a) * frange(0.8f, 1.6f), frange(0.2f, 1.0f), std::sin(a) * frange(0.8f, 1.6f));
 		add_fx(FX_BEAM, c, c + out, Color(0.8f, 0.45f, 0.22f, 0.9f), 0.3f, 0.12f, 0.0f, 1.5f);
 	}
-}
-
-void Game::damage_jars(const Vector3 &pos, float radius) {
-	float reach = radius + 0.5f;
-	for (int i = int(jars.size()) - 1; i >= 0; i--) {
-		if (dist2_xz(jars[i].pos, pos) < reach * reach) {
-			hit_jar(i);
-		}
-	}
+	return trap_spawned;
 }
 
 // ---------------------------------------------------------------- recolectables / niveles
-void Game::spawn_pickup(const Vector3 &pos, int kind, float value, int item_id) {
+void Game::spawn_pickup(const Vector3 &pos, int kind, float value, int item_id, PickupHazard hazard) {
 	Pickup p;
 	p.pos = Vector3(pos.x, 0, pos.z);
 	p.core = kind == PK_CORE;
 	p.heal = kind == PK_HEAL;
 	p.item = kind == PK_ITEM;
+	p.hazard = kind == PK_HAZARD ? hazard : PH_NONE;
 	p.item_id = item_id;
 	p.value = value;
 	p.t = frand() * 6.0f;
@@ -1979,10 +2240,10 @@ void Game::update_pickups(float delta) {
 		pk.t += delta;
 		float dx = p.x - pk.pos.x, dz = p.z - pk.pos.z;
 		float d2 = dx * dx + dz * dz;
-		if (!pk.attracted && d2 < magnet2) {
+		if (pk.hazard == PH_NONE && !pk.attracted && d2 < magnet2) {
 			pk.attracted = true;
 		}
-		if (pk.attracted && d2 > 0.0001f) {
+		if (pk.hazard == PH_NONE && pk.attracted && d2 > 0.0001f) {
 			pk.vel = std::min(pk.vel + 40.0f * delta, 25.0f);
 			float d = std::sqrt(d2);
 			float step = std::min(d, pk.vel * delta);
@@ -1994,35 +2255,71 @@ void Game::update_pickups(float delta) {
 			pickups[i] = pickups.back();
 			pickups.pop_back();
 			collect(got);
+			if (!player->alive) {
+				return;
+			}
 		}
 	}
 }
 
 void Game::collect(const Pickup &p) {
+	if (p.hazard != PH_NONE) {
+		switch (p.hazard) {
+			case PH_DAMAGE: {
+				const float previous_hp = player->hp;
+				const float previous_shield = player->shield;
+				const bool died = player->take_damage(JAR_TRAP_DAMAGE);
+				const float hp_lost = previous_hp - player->hp;
+				if (hp_lost > 0.0f) {
+					hud->toast(vformat("La trampa te hizo perder %s de vida.", String::num_real(hp_lost, false)));
+					damage_number(player->get_position() + Vector3(0, 2.6f, 0), hp_lost, 0);
+				} else if (previous_shield > player->shield) {
+					hud->toast("La trampa te golpeo, pero el escudo absorbio el dano.");
+				} else {
+					hud->toast("La trampa intento danarte, pero tu proteccion te salvo.");
+				}
+				if (died) {
+					on_player_died();
+				}
+				break;
+			}
+			case PH_SLOW:
+				player_slow_time = std::max(player_slow_time, JAR_TRAP_SLOW_SECONDS);
+				hud->toast("La trampa te ralentizo: -30% de velocidad durante 4 segundos.");
+				break;
+			case PH_CORE_LOSS: {
+				const float cores_lost = std::min(run_cores, JAR_TRAP_CORE_LOSS);
+				run_cores -= cores_lost;
+				if (cores_lost > 0.0f) {
+					const String lost_text = std::floor(cores_lost) == cores_lost
+							? String::num_int64(int(cores_lost))
+							: String::num_real(cores_lost, false);
+					hud->toast(vformat("La trampa te quito %s nucleos.", lost_text));
+				} else {
+					hud->toast("La trampa se activo, pero no tenias nucleos que perder.");
+				}
+				break;
+			}
+			case PH_NONE:
+				break;
+		}
+		return;
+	}
 	if (p.item) {
 		const PassiveItemDef *def = passive_catalog.search(p.item_id);
 		if (def == nullptr) {
 			UtilityFunctions::push_error(vformat("Pickup contiene un objeto pasivo invalido: %d", p.item_id));
 			return;
 		}
-		size_t *stack_index = passive_inventory_index.search(p.item_id);
-		if (stack_index == nullptr) {
-			passive_inventory.push_back({ p.item_id, 0 });
-			const size_t index = passive_inventory.size() - 1;
-			stack_index = passive_inventory_index.insert(p.item_id, index);
-			if (stack_index == nullptr) {
-				passive_inventory.pop_back();
-				UtilityFunctions::push_error(vformat("No se pudo indexar el objeto pasivo %d.", p.item_id));
-				return;
-			}
-		}
-		PassiveItemStack &stack = passive_inventory[*stack_index];
-		if (stack.stacks >= def->max_stacks) {
+		if (!equip_passive_item(p.item_id)) {
 			return;
 		}
-		stack.stacks++;
-		apply_passive_item(p.item_id);
-		passive_inventory_revision++;
+		const size_t *stack_index = passive_inventory_index.search(p.item_id);
+		if (stack_index == nullptr) {
+			UtilityFunctions::push_error(vformat("No se encontro el objeto pasivo equipado: %d.", p.item_id));
+			return;
+		}
+		const PassiveItemStack &stack = passive_inventory[*stack_index];
 		static const char *category_names[] = { "ATAQUE", "DEFENSA", "UTILIDAD" };
 		static const char *rarity_names[] = { "COMUN", "RARO", "EPICO" };
 		hud->toast(vformat("%s %s: %s x%d", rarity_names[def->rarity], category_names[def->category],
@@ -2121,6 +2418,67 @@ void Game::skip_levelup() {
 	}
 }
 
+void Game::accept_passive_reward() {
+	if (state != PASSIVE_REWARD || pending_passive_item_id < 0) {
+		return;
+	}
+	if (equip_passive_item(pending_passive_item_id)) {
+		finish_passive_reward();
+		return;
+	}
+	if (passive_inventory.size() >= 3) {
+		hud->show_passive_replacements(pending_passive_item_id);
+	}
+}
+
+void Game::decline_passive_reward() {
+	if (state == PASSIVE_REWARD) {
+		finish_passive_reward();
+	}
+}
+
+void Game::replace_passive_reward(int item_id) {
+	if (state != PASSIVE_REWARD || pending_passive_item_id < 0 || item_id == pending_passive_item_id) {
+		return;
+	}
+	size_t *old_index = passive_inventory_index.search(item_id);
+	const PassiveItemDef *new_def = passive_catalog.search(pending_passive_item_id);
+	if (old_index == nullptr || new_def == nullptr) {
+		UtilityFunctions::push_error("No se pudo reemplazar el objeto pasivo seleccionado.");
+		return;
+	}
+	const size_t index = *old_index;
+	const PassiveItemStack old_stack = passive_inventory[index];
+	if (!passive_inventory_index.remove(item_id)) {
+		UtilityFunctions::push_error(vformat("No se pudo retirar el objeto pasivo %d.", item_id));
+		return;
+	}
+	size_t *new_index = passive_inventory_index.insert(pending_passive_item_id, index);
+	if (new_index == nullptr) {
+		if (passive_inventory_index.insert(item_id, index) == nullptr) {
+			UtilityFunctions::push_error(vformat("No se pudo restaurar el objeto pasivo %d.", item_id));
+		}
+		UtilityFunctions::push_error(vformat("No se pudo equipar el objeto pasivo %d.", pending_passive_item_id));
+		return;
+	}
+
+	remove_passive_item(old_stack);
+	passive_inventory[index] = { pending_passive_item_id, 0, 0.0f };
+	PassiveItemStack &new_stack = passive_inventory[index];
+	new_stack.applied_value = apply_passive_item(pending_passive_item_id);
+	new_stack.stacks = 1;
+	passive_inventory_revision++;
+	finish_passive_reward();
+}
+
+void Game::finish_passive_reward() {
+	pending_passive_item_id = -1;
+	hud->hide_passive_reward();
+	return_from_boss(true);
+	state = PLAYING;
+	get_tree()->set_pause(false);
+}
+
 // ---------------------------------------------------------------- fin de partida / pausa
 int Game::score() const {
 	return kills * 10 + elite_kills * 150 + int(run_time) * 2 + (level - 1) * 25;
@@ -2159,6 +2517,15 @@ void Game::toggle_pause() {
 		get_tree()->set_pause(false);
 		hud->show_pause(false);
 	}
+}
+
+void Game::dismiss_tutorial() {
+	if (state != TUTORIAL) {
+		return;
+	}
+	hud->hide_tutorial();
+	state = PLAYING;
+	get_tree()->set_pause(false);
 }
 
 void Game::quit_to_menu() {
@@ -2361,15 +2728,27 @@ void Game::render_enemy(const Enemy &e) {
 	float grow = std::min(1.0f, e.age / 0.3f); // aparece creciendo
 	float s = e.scale * 0.7f * grow;
 	Color tint(1.0f, 1.0f, 1.0f);
+	Color variant_accent;
+	int marker_count = 0;
+	float marker_speed = 0.0f;
 	switch (e.variant) {
 		case EV_FAST:
-			tint = Color(0.55f, 0.9f, 1.0f);
+			tint = Color(0.3f, 0.9f, 1.0f);
+			variant_accent = Color(0.08f, 0.95f, 1.0f);
+			marker_count = 2;
+			marker_speed = 5.0f;
 			break;
 		case EV_TANK:
-			tint = Color(1.0f, 0.55f, 0.2f);
+			tint = Color(1.0f, 0.82f, 0.18f);
+			variant_accent = Color(1.0f, 0.78f, 0.04f);
+			marker_count = 3;
+			marker_speed = 1.0f;
 			break;
 		case EV_HEAVY:
-			tint = Color(1.0f, 0.22f, 0.18f);
+			tint = Color(1.0f, 0.18f, 0.82f);
+			variant_accent = Color(1.0f, 0.04f, 0.72f);
+			marker_count = 4;
+			marker_speed = 2.2f;
 			break;
 		default:
 			break;
@@ -2425,6 +2804,20 @@ void Game::render_enemy(const Enemy &e) {
 		}
 	}
 
+	if (marker_count > 0) {
+		const float marker_radius = std::max(0.32f, e.radius * 0.58f);
+		const float marker_size = std::max(0.08f, e.scale * 0.085f);
+		const float marker_y = bob + e.scale * 1.55f;
+		for (int marker = 0; marker < marker_count; marker++) {
+			const float angle = e.t * marker_speed + TAU * float(marker) / float(marker_count);
+			const Vector3 marker_pos(e.pos.x + std::cos(angle) * marker_radius,
+					marker_y + std::sin(angle * 1.7f) * 0.06f,
+					e.pos.z + std::sin(angle) * marker_radius);
+			add_sphere.add(make_xf(marker_pos, Vector3(), Vector3(marker_size, marker_size, marker_size)),
+					variant_accent, 0.0f, 5.0f);
+		}
+	}
+
 	float sr = e.radius * 2.6f * grow;
 	mix_disc.add(Transform3D(Basis(Vector3(sr, 0, 0), Vector3(0, 0.01f, 0), Vector3(0, 0, sr)), Vector3(e.pos.x, 0.03f, e.pos.z)), Color(0, 0, 0, 0.42f));
 
@@ -2438,7 +2831,7 @@ void Game::render_enemy(const Enemy &e) {
 }
 
 void Game::render_breach() {
-	if (!breach_open || state == BOSS) {
+	if (!breach_open || state == BOSS || state == PASSIVE_REWARD) {
 		return;
 	}
 	const float pulse = 1.0f + std::sin(run_time * 4.0f) * 0.08f;
@@ -2454,7 +2847,7 @@ void Game::render_breach() {
 }
 
 void Game::render_boss_arena() {
-	if (state != BOSS) {
+	if (state != BOSS && state != PASSIVE_REWARD) {
 		return;
 	}
 
@@ -2464,6 +2857,25 @@ void Game::render_boss_arena() {
 	const float wall_inner_edge = half - BOSS_ARENA_WALL_THICKNESS * 0.5f;
 	const Color wall_color(0.12f, 0.08f, 0.2f);
 	const Color edge_color(0.25f, 0.75f, 1.0f, 0.85f);
+
+	for (int i = 0; i < int(sizeof(BOSS_HAZARD_OFFSETS) / sizeof(BOSS_HAZARD_OFFSETS[0])); i++) {
+		const Vector2 offset = BOSS_HAZARD_OFFSETS[i];
+		const Vector3 center = boss_arena_pos + Vector3(offset.x, 0, offset.y);
+		const float pulse = 0.94f + 0.06f * std::sin(run_time * 5.0f + float(i));
+		const float radius = BOSS_HAZARD_RADIUS * pulse;
+		mix_disc.add(Transform3D(Basis(Vector3(radius, 0, 0), Vector3(0, 0.025f, 0), Vector3(0, 0, radius)),
+				Vector3(center.x, 0.035f, center.z)), Color(0.4f, 0.035f, 0.005f, 0.78f));
+		const float core_radius = radius * 0.55f;
+		mix_disc.add(Transform3D(Basis(Vector3(core_radius, 0, 0), Vector3(0, 0.03f, 0), Vector3(0, 0, core_radius)),
+				Vector3(center.x, 0.04f, center.z)), Color(0.95f, 0.12f, 0.01f, 0.52f));
+		for (int ember = 0; ember < 8; ember++) {
+			const float angle = float(ember) * TAU / 8.0f + run_time * 0.35f;
+			const Vector3 pos = center + Vector3(std::cos(angle) * radius * 0.72f, 0.18f, std::sin(angle) * radius * 0.72f);
+			const float size = 0.22f + 0.06f * std::sin(run_time * 8.0f + float(ember + i));
+			add_sphere.add(make_xf(pos, Vector3(), Vector3(size, size * 0.45f, size)),
+					Color(1.0f, 0.22f, 0.025f, 0.9f), 0.0f, 4.0f);
+		}
+	}
 
 	lit_box.add(make_xf(boss_arena_pos + Vector3(0, wall_y, -half), Vector3(),
 			Vector3(side_length, BOSS_ARENA_WALL_HEIGHT, BOSS_ARENA_WALL_THICKNESS)),
@@ -2546,16 +2958,33 @@ void Game::render() {
 
 	// Acido enemigo
 	for (const EnemyShot &s : shots) {
-		float r = 0.42f + std::sin(s.life * 20.0f) * 0.05f;
-		add_sphere.add(make_xf(s.pos, Vector3(), Vector3(r, r, r)), Color(0.45f, 1.0f, 0.25f, 0.95f), 0.0f, 4.0f);
-		mix_disc.add(Transform3D(Basis(Vector3(0.5f, 0, 0), Vector3(0, 0.01f, 0), Vector3(0, 0, 0.5f)), Vector3(s.pos.x, 0.03f, s.pos.z)), Color(0, 0, 0, 0.3f));
+		const float r = (s.boss_shot ? 0.5f : 0.42f) + std::sin(s.life * 20.0f) * 0.05f;
+		const Color shot_color = s.boss_shot
+				? Color(0.88f, 0.25f, 1.0f, 0.95f)
+				: Color(0.45f, 1.0f, 0.25f, 0.95f);
+		add_sphere.add(make_xf(s.pos, Vector3(), Vector3(r, r, r)), shot_color, 0.0f, 4.0f);
+		const Color shadow_color = s.boss_shot ? Color(0.22f, 0.03f, 0.3f, 0.4f) : Color(0, 0, 0, 0.3f);
+		mix_disc.add(Transform3D(Basis(Vector3(0.5f, 0, 0), Vector3(0, 0.01f, 0), Vector3(0, 0, 0.5f)),
+				Vector3(s.pos.x, 0.03f, s.pos.z)), shadow_color);
 	}
 
 	// Cristales de experiencia y nucleos
 	for (const Pickup &p : pickups) {
 		float y = 0.45f + std::sin(p.t * 4.0f) * 0.08f;
 		float yaw = p.t * 172.0f;
-		if (p.item) {
+		if (p.hazard != PH_NONE) {
+			Color hazard_color(1.0f, 0.08f, 0.08f);
+			if (p.hazard == PH_SLOW) {
+				hazard_color = Color(0.72f, 0.16f, 1.0f);
+			} else if (p.hazard == PH_CORE_LOSS) {
+				hazard_color = Color(1.0f, 0.42f, 0.04f);
+			}
+			Vector3 c(p.pos.x, y + 0.1f, p.pos.z);
+			lit_gem.add(make_xf(c, Vector3(0, yaw, 0), Vector3(0.62f, 0.8f, 0.62f)),
+					hazard_color, 0.0f, 4.5f, 0.0f);
+			add_sphere.add(make_xf(c, Vector3(), Vector3(0.95f, 0.95f, 0.95f)),
+					Color(hazard_color.r, hazard_color.g, hazard_color.b, 0.2f), 0.0f, 3.5f);
+		} else if (p.item) {
 			const PassiveItemDef *def = passive_catalog.search(p.item_id);
 			if (def != nullptr) {
 				const float size = def->rarity == PR_EPIC ? 0.72f : def->rarity == PR_RARE ? 0.62f : 0.52f;
@@ -2581,12 +3010,11 @@ void Game::render() {
 		}
 	}
 
-	// Jarrones rompibles
+	// Jarrones de curacion
 	for (const Jar &j : jars) {
 		float grow = std::min(1.0f, j.age / 0.35f);
-		float wob = j.flash > 0.0f ? 1.0f + j.flash * 1.2f : 1.0f; // se hincha un instante al recibir un golpe
-		float sx = grow * wob, sy = grow / wob;
-		float fl = j.flash > 0.0f ? 1.0f : 0.0f;
+		float sx = grow, sy = grow;
+		float fl = 0.0f;
 		Color clay(0.62f, 0.34f, 0.18f);
 		Color dark(0.26f, 0.13f, 0.08f);
 		Color glow(0.2f, 1.0f, 0.45f);
@@ -2600,6 +3028,15 @@ void Game::render() {
 		float halo = 1.7f + std::sin(run_time * 3.0f + j.id) * 0.15f;
 		add_sphere.add(make_xf(b + Vector3(0, 0.6f, 0), Vector3(), Vector3(halo, halo, halo) * grow), Color(0.2f, 1.0f, 0.45f, 0.05f), 0.0f, 1.5f);
 		mix_disc.add(Transform3D(Basis(Vector3(1.2f * grow, 0, 0), Vector3(0, 0.01f, 0), Vector3(0, 0, 1.2f * grow)), Vector3(j.pos.x, 0.03f, j.pos.z)), Color(0, 0, 0, 0.42f));
+		if (j.open_progress > 0.0f) {
+			const float progress = clampf(j.open_progress / JAR_OPEN_SECONDS, 0.0f, 1.0f);
+			const Vector3 bar_pos = b + Vector3(0, 1.65f, 0);
+			add_box.add(make_xf(bar_pos, Vector3(), Vector3(1.0f, 0.08f, 0.08f)),
+					Color(0.035f, 0.07f, 0.08f), 0.0f, 0.2f);
+			add_box.add(make_xf(bar_pos - Vector3((1.0f - progress) * 0.46f, 0, 0), Vector3(),
+							Vector3(std::max(0.02f, progress * 0.92f), 0.09f, 0.1f)),
+					Color(0.3f, 1.0f, 0.52f), 0.0f, 3.2f);
+		}
 	}
 
 	// Esporas luminosas flotando: posiciones fijas en el mundo calculadas con un hash.
@@ -2683,10 +3120,14 @@ void Game::render() {
 				mix_disc.add(Transform3D(Basis(Vector3(0.5f, 0, 0), Vector3(0, 0.01f, 0), Vector3(0, 0, 0.5f)), Vector3(dp.x, 0.03f, dp.z)), Color(0, 0, 0, 0.3f));
 			}
 		}
-		if (player->shield_max > 0.0f && player->shield > 0.5f) {
-			float frac = player->shield / player->shield_max;
+		if (player->temporary_shield_time > 0.0f ||
+				(player->shield_max > 0.0f && player->shield > 0.5f)) {
+			float frac = player->temporary_shield_time > 0.0f
+					? player->temporary_shield_time / 3.0f
+					: player->shield / player->shield_max;
 			float d = 2.5f + std::sin(run_time * 3.0f) * 0.06f;
-			add_sphere.add(make_xf(pp + Vector3(0, 1.1f, 0), Vector3(), Vector3(d, d * 1.1f, d)), Color(0.3f, 0.65f, 1.0f, 0.02f + 0.04f * frac), 0.0f, 1.2f);
+			add_sphere.add(make_xf(pp + Vector3(0, 1.1f, 0), Vector3(), Vector3(d, d * 1.1f, d)),
+					Color(0.3f, 0.65f, 1.0f, 0.02f + 0.08f * frac), 0.0f, 1.2f);
 		}
 		// Anillo que indica el impulso disponible.
 		if (player->dash_cd <= 0.0f) {

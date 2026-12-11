@@ -100,6 +100,9 @@ bool Player::take_damage(float amount) {
 	if (!alive || dash_time > 0.0f) {
 		return false; // invulnerable durante el impulso
 	}
+	if (temporary_shield_time > 0.0f) {
+		return false;
+	}
 	amount *= 1.0f - damage_reduction;
 	shield_delay = 4.0f;
 	if (shield > 0.0f) {

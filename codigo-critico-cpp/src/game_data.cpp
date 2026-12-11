@@ -517,6 +517,7 @@ void GameData::setup_input() {
 		{ "move_up", { KEY_W, KEY_UP } },
 		{ "move_down", { KEY_S, KEY_DOWN } },
 		{ "dash", { KEY_SPACE, KEY_SHIFT } },
+		{ "plasma_grenade", { KEY_X, KEY_NONE } },
 		{ "pause", { KEY_ESCAPE, KEY_P } },
 	};
 	InputMap *im = InputMap::get_singleton();
@@ -526,6 +527,9 @@ void GameData::setup_input() {
 			im->add_action(action);
 		}
 		for (Key k : b.keys) {
+			if (k == KEY_NONE) {
+				continue;
+			}
 			Ref<InputEventKey> ev;
 			ev.instantiate();
 			ev->set_physical_keycode(k);

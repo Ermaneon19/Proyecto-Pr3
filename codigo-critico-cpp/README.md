@@ -62,10 +62,14 @@ y sobrescribir no elimina sus resultados del ranking compartido.
 
 **Puntaje** = bajas × 10 + élites × 150 + segundos × 2 + (nivel − 1) × 25.
 
+Cada partida nueva comienza pausada con una guía interactiva de controles y
+mecánicas; puedes cerrarla con Enter, Esc o el botón **Empezar a jugar**.
+
 ## Controles
 
 - **WASD / flechas**: moverse
 - **Espacio / Shift**: impulso (invulnerable un instante, 2,5 s de recarga)
+- **X**: onda de choque de granada de plasma (3 al iniciar; +1 por cada jefe derrotado); elimina a los enemigos normales en el radio (dan 25% de XP y no sueltan nucleos), deja a los elites con la mitad de su vida actual y los empuja
 - **Esc / P**: pausa
 - **1–9** o ratón: elegir una mejora al subir de nivel; también se puede omitirla
 - Disparo automático al enemigo más cercano
@@ -89,8 +93,9 @@ en Sistemas. Cada nodo aplica su ventaja y penalización al jugador. Las compras
 cuestan núcleos de la partida; se pueden comprar varias mejoras seguidas y pulsar
 **Terminar compras** para cerrar el árbol. Si no alcanza el saldo, las compras
 quedan deshabilitadas y se puede terminar la selección. Cada núcleo recogido
-muestra un aviso; el HUD enseña solo el saldo disponible de la partida. La ventana
-muestra el árbol y sus controles sin desplazamiento con la rueda del ratón.
+muestra un aviso; el HUD enseña solo el saldo disponible de la partida. El árbol
+se muestra como nodos conectados por sus requisitos; conserva los colores de estado,
+los costos, las descripciones emergentes y los atajos del 1 al 9.
 
 ## Enemigos
 
@@ -106,17 +111,36 @@ con 3. Sus pesos aumentan cada 30 segundos y llegan a 25, 20 y 20, respectivamen
 a los cinco minutos. Los desbloqueos siguen dependiendo del puntaje, mientras la
 probabilidad de las variantes desbloqueadas crece con el tiempo. Las variantes
 modifican estadisticas, escala y tinte del modelo existente, tambien para elites
-y el jefe.
-Al llegar a 1000 puntos se abre una brecha en una zona sin enemigos cercana. Entrar
-teletransporta al jugador a un duelo aislado contra el jefe y detiene las oleadas.
+y el jefe. Cada variante usa un color brillante distinto —cian para la veloz,
+dorado para la blindada y magenta para la demoledora— y marcadores luminosos
+flotantes para reconocerla claramente entre las especies.
+Los jarrones de curacion se abren al quedarse quieto junto a ellos durante 2
+segundos; disparos, drones y explosiones ya no los abren. Una barra indica el
+progreso y se reinicia si el jugador se mueve o se aleja. Hay un 20% de
+probabilidad de que aparezca un cristal-trampa evitable: al tocarlo puede causar
+10 de dano, reducir la velocidad un 30% durante 4 segundos o quitar hasta 3
+nucleos. El juego avisa cuando aparece y al aplicar el perjuicio.
+Al llegar a 1000 puntos se abre una brecha en una zona sin enemigos cercana durante
+15 segundos. Un indicador en pantalla apunta hacia ella aunque quede fuera de
+encuadre. Entrar teletransporta al jugador a un duelo aislado contra el jefe y detiene las oleadas.
 El duelo ocurre dentro de una arena cuadrada de aproximadamente 38 x 38 unidades
 jugables, rodeada por muros luminosos. Los limites restringen el movimiento del
 jugador y del jefe, incluido el impulso, para evitar que salgan del area. La
-victoria entrega 100 nucleos y devuelve al jugador a la arena principal.
+arena contiene ocho pozos de lava grandes que dañan al jugador y estrechan las rutas
+seguras para esquivar. El jefe se desplaza y dispara salvas de proyectiles con mayor
+rapidez, ademas de atacar cuerpo a cuerpo. Cada partida comienza con tres granadas de plasma:
+X elimina a los enemigos normales en el radio, que sueltan 25% de XP y ningun nucleo;
+los elites y el jefe quedan con la mitad de su vida actual. La victoria del jefe
+entrega 12 nucleos
+y una granada adicional y, antes de continuar, pausa el juego para ofrecer un
+objeto pasivo con su descripcion. Se pueden equipar hasta tres objetos distintos;
+si ya hay tres, se puede reemplazar uno. Rechazar la oferta descarta el objeto.
+Al volver a la arena, el jugador recupera toda la vida, una onda empuja a los
+enemigos cercanos y obtiene un escudo temporal de 3 segundos.
 
 ## Objetos pasivos
 
-Los enemigos elite sueltan un objeto pasivo cuando todavia queda algun objeto
+Al derrotar al jefe se ofrece un objeto pasivo cuando todavia queda algun objeto
 acumulable en el catalogo. Los objetos se organizan en tres categorias:
 **Ataque**, **Defensa** y **Utilidad**, con rarezas **Comun**, **Raro** y
 **Epico**. El catalogo se indexa por ID con `Designar::HashMap`; un

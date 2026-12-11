@@ -7,13 +7,10 @@
 #include <godot_cpp/classes/control.hpp>
 #include <godot_cpp/classes/input_event.hpp>
 #include <godot_cpp/classes/label.hpp>
+#include <godot_cpp/classes/polygon2d.hpp>
 #include <godot_cpp/classes/progress_bar.hpp>
 #include <godot_cpp/classes/shader_material.hpp>
-#include <godot_cpp/classes/tree.hpp>
-#include <godot_cpp/classes/tree_item.hpp>
 #include <godot_cpp/classes/v_box_container.hpp>
-
-#include <mtreenode.hpp>
 
 #include <vector>
 
@@ -35,6 +32,11 @@ public:
 	void show_levelup();
 	void hide_levelup();
 	void show_pause(bool visible);
+	void show_passive_reward(int item_id);
+	void show_passive_replacements(int item_id);
+	void hide_passive_reward();
+	void show_tutorial();
+	void hide_tutorial();
 
 protected:
 	static void _bind_methods() {}
@@ -49,6 +51,7 @@ private:
 	godot::ProgressBar *shield_bar = nullptr;
 	godot::ProgressBar *dash_bar = nullptr;
 	godot::Label *dash_label = nullptr;
+	godot::Label *plasma_grenade_label = nullptr;
 	godot::Label *abilities_label = nullptr;
 	godot::Label *passives_label = nullptr;
 	godot::Label *timer_label = nullptr;
@@ -59,11 +62,15 @@ private:
 	godot::ProgressBar *float_hp = nullptr;
 	godot::Control *levelup_layer = nullptr;
 	godot::VBoxContainer *levelup_box = nullptr;
-	godot::Tree *skill_trees[3] = {};
-	std::vector<godot::TreeItem *> skill_tree_items;
+	std::vector<godot::Button *> skill_buttons;
 	godot::Button *purchase_skill_button = nullptr;
 	int selected_skill_id = -1;
 	godot::Control *pause_layer = nullptr;
+	godot::Control *passive_reward_layer = nullptr;
+	godot::Control *tutorial_layer = nullptr;
+	godot::VBoxContainer *passive_reward_box = nullptr;
+	godot::Polygon2D *breach_marker = nullptr;
+	godot::Label *breach_marker_label = nullptr;
 	godot::Ref<godot::ShaderMaterial> vignette;
 
 	float toast_time = 0.0f;
@@ -72,21 +79,27 @@ private:
 	int last_score = -1, last_kills = -1, last_cores = -1, last_seconds = -1, last_level = -1, last_hp = -1, last_max_hp = -1;
 	int last_passive_inventory_revision = -1;
 	int last_abilities_hash = -1;
+	int last_plasma_grenades = -1;
 	float last_vignette = -1.0f;
 
 	void build_top();
+	void update_breach_marker();
 	void build_levelup();
 	void build_pause();
+	void build_passive_reward();
+	void build_tutorial();
 	void refresh_abilities();
-	void populate_skill_tree(godot::Tree *tree, godot::TreeItem *parent_item,
-			const Designar::MTreeNode<int> *source);
 	void refresh_skill_selection();
 
-	void on_skill_tree_selected(int category_index);
+	void on_skill_node_pressed(int skill_id);
 	void on_purchase_skill_pressed();
 	void on_finish_levelup_pressed();
 	void on_resume_pressed();
 	void on_menu_pressed();
+	void on_tutorial_continue();
+	void on_passive_reward_accept();
+	void on_passive_reward_decline();
+	void on_passive_replace_pressed(int item_id);
 };
 
 } // namespace cc
