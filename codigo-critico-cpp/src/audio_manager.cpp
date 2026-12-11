@@ -78,6 +78,12 @@ void AudioManager::play_sfx(Node *context, SfxId id, float priority_bonus) {
 	}
 }
 
+void AudioManager::stop_sfx(Node *context, SfxId id) {
+	if (AudioManager *mgr = ensure(context)) {
+		mgr->cancel_sfx(id);
+	}
+}
+
 float AudioManager::gain_to_db(float gain) {
 	if (gain <= 0.001f) {
 		return SILENT_DB;
@@ -270,6 +276,7 @@ void AudioManager::init() {
 		player->set_name(String("SfxVoice") + String::num_int64(int64_t(i)));
 		add_child(player);
 		sfx_pool[i] = player;
+		channel_sfx_id[i] = -1;
 	}
 
 	build_music_graph();
@@ -394,10 +401,25 @@ void AudioManager::_exit_tree() {
 void AudioManager::_process(double p_delta) {
 	const float delta = std::min(float(p_delta), 0.1f);
 	clock_sec += double(delta);
-	if (crossfading) {
+	const bool tree_paused = get_tree() != nullptr && get_tree()->is_paused();
+	apply_music_pause(tree_paused);
+	if (!music_paused && crossfading) {
 		update_crossfade(delta);
 	}
 	flush_sfx_queue();
+}
+
+void AudioManager::apply_music_pause(bool paused) {
+	if (music_paused == paused) {
+		return;
+	}
+	music_paused = paused;
+	if (music_active != nullptr) {
+		music_active->set_stream_paused(paused);
+	}
+	if (music_fading != nullptr) {
+		music_fading->set_stream_paused(paused);
+	}
 }
 
 void AudioManager::request_music(MusicState target) {
@@ -415,6 +437,7 @@ void AudioManager::request_music(MusicState target) {
 		return;
 	}
 	MusicGraph::Node *next_node = *target_ptr;
+	apply_music_pause(false);
 
 	// Primera pista reproducida al arrancar el juego: sin crossfade previo.
 	if (current_music_node == nullptr) {
@@ -430,6 +453,9 @@ void AudioManager::request_music(MusicState target) {
 			music_active->play();
 		} else {
 			music_active->stop();
+		}
+		if (get_tree() != nullptr && get_tree()->is_paused()) {
+			apply_music_pause(true);
 		}
 		return;
 	}
@@ -463,6 +489,9 @@ void AudioManager::request_music(MusicState target) {
 		} else {
 			music_active->stop();
 		}
+		if (get_tree() != nullptr && get_tree()->is_paused()) {
+			apply_music_pause(true);
+		}
 		return;
 	}
 
@@ -476,6 +505,9 @@ void AudioManager::request_music(MusicState target) {
 		music_active->play();
 	} else {
 		music_active->stop();
+	}
+	if (get_tree() != nullptr && get_tree()->is_paused()) {
+		apply_music_pause(true);
 	}
 }
 
@@ -599,8 +631,18 @@ void AudioManager::trigger_voice(int channel, const SfxDef &def, const SfxReques
 	player->set_pitch_scale(req.pitch_scale);
 	player->play();
 
+	channel_sfx_id[channel] = req.sfx_id;
 	last_sfx_time[req.sfx_id] = clock_sec;
 	active_voices.insert(ActiveVoice{ channel, req.priority, clock_sec });
+}
+
+void AudioManager::cancel_sfx(SfxId id) {
+	for (Designar::nat_t ch = 0; ch < SFX_POOL_SIZE; ch++) {
+		if (channel_sfx_id[ch] == int(id) && sfx_pool[ch] != nullptr && sfx_pool[ch]->is_playing()) {
+			sfx_pool[ch]->stop();
+			channel_sfx_id[ch] = -1;
+		}
+	}
 }
 
 } // namespace cc

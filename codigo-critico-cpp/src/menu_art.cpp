@@ -4,8 +4,12 @@
 #include "util.h"
 
 #include <godot_cpp/classes/base_button.hpp>
+#include <godot_cpp/classes/display_server.hpp>
+#include <godot_cpp/classes/resource.hpp>
+#include <godot_cpp/classes/resource_loader.hpp>
 #include <godot_cpp/classes/style_box_empty.hpp>
 #include <godot_cpp/variant/packed_vector2_array.hpp>
+#include <godot_cpp/variant/utility_functions.hpp>
 
 #include <cmath>
 
@@ -13,9 +17,96 @@ using namespace godot;
 
 namespace cc {
 
+namespace {
+
+const char *SKILL_ICON_PATHS[S_COUNT] = {
+	"res://icons/rifle_calibration.png",
+	"res://icons/heavy_caliber.png",
+	"res://icons/burst_fire.png",
+	"res://icons/piercing_ammo.png",
+	"res://icons/orbital_strike.png",
+	"res://icons/reinforced_frame.png",
+	"res://icons/bastion_affinity.png",
+	"res://icons/mobility_affinity.png",
+	"res://icons/energy_shield.png",
+	"res://icons/magnetic_pickup.png",
+	"res://icons/regeneration_affinity.png",
+	"res://icons/extractor_affinity.png",
+	"res://icons/shockwave_pulse.png",
+	"res://icons/escort_drones.png",
+	"res://icons/chain_lightning.png",
+	"res://icons/precision_affinity.png",
+	"res://icons/precision_ammo.png",
+	"res://icons/reactive_armor.png",
+	"res://icons/absorption_plates.png",
+	"res://icons/missile_network.png",
+	"res://icons/missile_payload.png",
+};
+
+const char *CATEGORY_ICON_PATHS[3] = {
+	"res://icons/cat_armament.png",
+	"res://icons/cat_chassis.png",
+	"res://icons/cat_systems.png",
+};
+
+Ref<Texture2D> skill_icon_cache[S_COUNT];
+bool skill_icon_attempted[S_COUNT] = {};
+Ref<Texture2D> category_icon_cache[3];
+bool category_icon_attempted[3] = {};
+Ref<Texture2D> lock_icon_cache;
+bool lock_icon_attempted = false;
+
+Ref<Texture2D> load_png_icon(const char *path) {
+	const String resource_path(path);
+	DisplayServer *display_server = DisplayServer::get_singleton();
+	if (display_server == nullptr || display_server->get_name() == "headless") {
+		return Ref<Texture2D>();
+	}
+	if (ResourceLoader::get_singleton()->exists(resource_path)) {
+		Ref<Resource> resource = ResourceLoader::get_singleton()->load(resource_path);
+		Ref<Texture2D> texture = resource;
+		if (texture.is_valid()) {
+			return texture;
+		}
+	}
+	UtilityFunctions::push_warning(String("No se pudo cargar el icono del arbol de habilidades: ") + resource_path);
+	return Ref<Texture2D>();
+}
+
+Ref<Texture2D> skill_icon_texture(int skill_id) {
+	if (skill_id < 0 || skill_id >= S_COUNT) {
+		return Ref<Texture2D>();
+	}
+	if (!skill_icon_attempted[skill_id]) {
+		skill_icon_attempted[skill_id] = true;
+		skill_icon_cache[skill_id] = load_png_icon(SKILL_ICON_PATHS[skill_id]);
+	}
+	return skill_icon_cache[skill_id];
+}
+
+Ref<Texture2D> lock_icon_texture() {
+	if (!lock_icon_attempted) {
+		lock_icon_attempted = true;
+		lock_icon_cache = load_png_icon("res://icons/lock.png");
+	}
+	return lock_icon_cache;
+}
+
+} // namespace
+
 // ---------------------------------------------------------------- MenuIcon
 void MenuIcon::setup(int p_kind, const Color &p_color, float p_size) {
 	kind = p_kind;
+	color = p_color;
+	icon_texture.unref();
+	set_custom_minimum_size(Vector2(p_size, p_size));
+	set_size(Vector2(p_size, p_size));
+	set_mouse_filter(MOUSE_FILTER_IGNORE);
+	queue_redraw();
+}
+
+void MenuIcon::setup_texture(const Ref<Texture2D> &p_texture, const Color &p_color, float p_size) {
+	icon_texture = p_texture;
 	color = p_color;
 	set_custom_minimum_size(Vector2(p_size, p_size));
 	set_size(Vector2(p_size, p_size));
@@ -57,6 +148,10 @@ void MenuIcon::_draw() {
 		}
 	}
 	const Color col = hot ? hot_color : color;
+	if (icon_texture.is_valid()) {
+		draw_texture_rect(icon_texture, Rect2(Vector2(), sz), false, col);
+		return;
+	}
 
 	switch (kind) {
 		case MI_CROSSHAIR: {
@@ -859,6 +954,7 @@ void SkillNodeButton::setup_node(int p_skill_id, int p_state, bool p_is_root, fl
 	skill_id = p_skill_id;
 	visual_state = p_state;
 	is_root = p_is_root;
+	skill_icon = skill_icon_texture(skill_id);
 	set_text("");
 	set_flat(true);
 	set_custom_minimum_size(Vector2(diameter, diameter));
@@ -886,6 +982,13 @@ void SkillNodeButton::_process(double delta) {
 }
 
 void SkillNodeButton::draw_skill_glyph(const Vector2 &c, float r, const Color &col) {
+	if (skill_icon.is_valid()) {
+		const float icon_size = r * 1.72f;
+		draw_texture_rect(skill_icon, Rect2(c - Vector2(icon_size * 0.5f, icon_size * 0.5f),
+				Vector2(icon_size, icon_size)), false, col);
+		return;
+	}
+
 	const float lw = std::max(1.5f, r * 0.115f);
 	const Color dark_cut(0.08f, 0.12f, 0.18f, 1.0f);
 
@@ -1181,9 +1284,15 @@ void SkillNodeButton::_draw() {
 		draw_arc(bc, br, 0.0f, TAU, 20, ring_col, 1.6f, true);
 
 		if (visual_state == SVS_LOCKED) {
-			// Candado pequeno 🔒
-			draw_rect(Rect2(bc.x - br * 0.40f, bc.y - br * 0.04f, br * 0.80f, br * 0.56f), glyph_col, true);
-			draw_arc(bc + Vector2(0, -br * 0.08f), br * 0.26f, PI, TAU, 10, glyph_col, 1.4f, true);
+			Ref<Texture2D> lock_icon = lock_icon_texture();
+			if (lock_icon.is_valid()) {
+				const float icon_size = br * 1.15f;
+				draw_texture_rect(lock_icon, Rect2(bc - Vector2(icon_size * 0.5f, icon_size * 0.5f),
+						Vector2(icon_size, icon_size)), false, glyph_col);
+			} else {
+				draw_rect(Rect2(bc.x - br * 0.40f, bc.y - br * 0.04f, br * 0.80f, br * 0.56f), glyph_col, true);
+				draw_arc(bc + Vector2(0, -br * 0.08f), br * 0.26f, PI, TAU, 10, glyph_col, 1.4f, true);
+			}
 		} else if (visual_state == SVS_CLOSED) {
 			// X de rama bloqueada
 			const float d = br * 0.36f;
@@ -1195,6 +1304,17 @@ void SkillNodeButton::_draw() {
 			draw_line(bc + Vector2(-br * 0.08f, br * 0.32f), bc + Vector2(br * 0.42f, -br * 0.28f), glyph_col, 1.8f, true);
 		}
 	}
+}
+
+Ref<Texture2D> skill_category_icon_texture(int category) {
+	if (category < 0 || category >= 3) {
+		return Ref<Texture2D>();
+	}
+	if (!category_icon_attempted[category]) {
+		category_icon_attempted[category] = true;
+		category_icon_cache[category] = load_png_icon(CATEGORY_ICON_PATHS[category]);
+	}
+	return category_icon_cache[category];
 }
 
 // ---------------------------------------------------------------- SkillTreeCanvas

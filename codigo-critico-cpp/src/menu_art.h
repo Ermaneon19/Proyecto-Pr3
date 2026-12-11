@@ -6,6 +6,8 @@
 
 #include <godot_cpp/classes/button.hpp>
 #include <godot_cpp/classes/control.hpp>
+#include <godot_cpp/classes/ref.hpp>
+#include <godot_cpp/classes/texture2d.hpp>
 #include <godot_cpp/variant/color.hpp>
 #include <godot_cpp/variant/rect2.hpp>
 #include <godot_cpp/variant/vector2.hpp>
@@ -51,8 +53,10 @@ public:
 	godot::Color color = godot::Color(0.95f, 0.7f, 0.25f);
 	godot::Color hot_color = godot::Color(1.0f, 0.78f, 0.28f);
 	bool use_parent_hot = false;
+	godot::Ref<godot::Texture2D> icon_texture;
 
 	void setup(int p_kind, const godot::Color &p_color, float p_size);
+	void setup_texture(const godot::Ref<godot::Texture2D> &p_texture, const godot::Color &p_color, float p_size);
 	void set_hot_color(const godot::Color &p_hot);
 	void _process(double delta) override;
 	void _draw() override;
@@ -105,6 +109,7 @@ public:
 	bool is_root = false;
 	bool selected = false;
 	float highlight_flash = 0.0f; // destello temporal al pulsar [P] Requisito
+	godot::Ref<godot::Texture2D> skill_icon;
 
 	void setup_node(int p_skill_id, int p_state, bool p_is_root, float diameter);
 	void _process(double delta) override;
@@ -117,6 +122,8 @@ private:
 	float pulse_t = 0.0f;
 	void draw_skill_glyph(const godot::Vector2 &c, float r, const godot::Color &col);
 };
+
+godot::Ref<godot::Texture2D> skill_category_icon_texture(int category);
 
 struct SkillBranchGroup {
 	godot::Vector2 parent_bottom;

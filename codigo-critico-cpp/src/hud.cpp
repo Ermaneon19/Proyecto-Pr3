@@ -1,5 +1,6 @@
 #include "hud.h"
 
+#include "audio_manager.h"
 #include "game.h"
 #include "game_data.h"
 #include "menu_art.h"
@@ -858,6 +859,7 @@ void Hud::show_levelup() {
 		badge->add_child(bh);
 		MenuIcon *b_ic = memnew(MenuIcon);
 		b_ic->setup(bt.icon, Color(1.0f, 0.96f, 0.88f), 16.0f);
+		b_ic->setup_texture(skill_category_icon_texture(cat), Color(1.0f, 0.96f, 0.88f), 16.0f);
 		b_ic->set_v_size_flags(Control::SIZE_SHRINK_CENTER);
 		bh->add_child(b_ic);
 		Label *b_lbl = memnew(Label);
@@ -1154,6 +1156,7 @@ void Hud::hide_levelup() {
 		levelup_stats_panel->set_visible(false);
 	}
 	levelup_layer->set_visible(false);
+	AudioManager::stop_sfx(this, SFX_LEVEL_UP);
 }
 
 void Hud::on_skill_node_focused(int skill_id) {

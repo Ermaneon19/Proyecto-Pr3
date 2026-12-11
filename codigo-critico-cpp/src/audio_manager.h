@@ -120,9 +120,11 @@ public:
 	static AudioManager *ensure(godot::Node *context);
 	static void play_music(godot::Node *context, MusicState state);
 	static void play_sfx(godot::Node *context, SfxId id, float priority_bonus = 0.0f);
+	static void stop_sfx(godot::Node *context, SfxId id);
 
 	void request_music(MusicState target);
 	void enqueue_sfx(SfxId id, float priority_bonus = 0.0f);
+	void cancel_sfx(SfxId id);
 
 protected:
 	static void _bind_methods() {}
@@ -150,17 +152,20 @@ private:
 	float crossfade_duration = 0.0f;
 	float crossfade_elapsed = 0.0f;
 	bool crossfading = false;
+	bool music_paused = false;
 
 	// --- DeSiGNAR: Catalogo y colas de prioridad de SFX ---
 	Designar::HashMap<int, SfxDef> sfx_catalog;
 	Designar::DynHeap<SfxRequest, SfxRequestMaxCmp> pending_sfx;
 	Designar::FixedHeap<ActiveVoice, ActiveVoiceMinCmp, SFX_POOL_SIZE> active_voices;
 	godot::AudioStreamPlayer *sfx_pool[SFX_POOL_SIZE] = {};
+	int channel_sfx_id[SFX_POOL_SIZE] = {};
 	double last_sfx_time[SFX_COUNT] = { -10.0, -10.0, -10.0, -10.0 };
 
 	void init();
 	void build_music_graph();
 	void build_sfx_catalog();
+	void apply_music_pause(bool paused);
 	void update_crossfade(float delta);
 	void flush_sfx_queue();
 	void trigger_voice(int channel, const SfxDef &def, const SfxRequest &req);
