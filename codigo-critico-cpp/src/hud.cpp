@@ -19,6 +19,8 @@
 #include <godot_cpp/classes/panel_container.hpp>
 #include <godot_cpp/classes/viewport.hpp>
 #include <godot_cpp/variant/callable_method_pointer.hpp>
+#include <godot_cpp/variant/packed_vector2_array.hpp>
+#include <godot_cpp/variant/utility_functions.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -67,6 +69,28 @@ void Hud::_ready() {
 	build_top();
 	build_levelup();
 	build_pause();
+	build_passive_reward();
+
+	breach_marker = memnew(Polygon2D);
+	PackedVector2Array arrow;
+	arrow.push_back(Vector2(0, -22));
+	arrow.push_back(Vector2(11, 6));
+	arrow.push_back(Vector2(4, 4));
+	arrow.push_back(Vector2(4, 15));
+	arrow.push_back(Vector2(-4, 15));
+	arrow.push_back(Vector2(-4, 4));
+	arrow.push_back(Vector2(-11, 6));
+	breach_marker->set_polygon(arrow);
+	breach_marker->set_color(Color(0.72f, 0.35f, 1.0f, 0.95f));
+	breach_marker->set_visible(false);
+	root->add_child(breach_marker);
+
+	breach_marker_label = ui::label("BRECHA", 14, Color(0.82f, 0.6f, 1.0f), true);
+	breach_marker_label->set_visible(false);
+	breach_marker_label->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
+	root->add_child(breach_marker_label);
+
+	build_tutorial();
 }
 
 // ---------------------------------------------------------------- HUD en partida
@@ -127,6 +151,8 @@ void Hud::build_top() {
 	left->add_child(dash_bar);
 	dash_label = ui::label("IMPULSO  [ESPACIO]", 13, ui::MUTED);
 	left->add_child(dash_label);
+	plasma_grenade_label = ui::label("GRANADAS DE PLASMA  3  [X]", 13, Color(0.55f, 0.88f, 1.0f));
+	left->add_child(plasma_grenade_label);
 
 	abilities_label = ui::label("", 15, Color(0.8f, 0.9f, 1.0f));
 	left->add_child(abilities_label);
@@ -207,7 +233,7 @@ void Hud::_process(double p_delta) {
 		last_passive_inventory_revision = game->passive_inventory_revision;
 		String category_text[PC_COUNT] = { "ATQ", "DEF", "UTL" };
 		bool category_has_items[PC_COUNT] = {};
-		String inventory_text = "PASIVAS";
+		String inventory_text = vformat("PASIVAS (%d/3)", int(game->get_passive_inventory().size()));
 		bool has_items = false;
 		for (const PassiveItemStack &stack : game->get_passive_inventory()) {
 			const PassiveItemDef *def = game->get_passive_item(stack.item_id);
@@ -250,19 +276,30 @@ void Hud::_process(double p_delta) {
 	}
 
 	// Escudo
-	bool has_shield = p->shield_max > 0.0f;
+	const bool temporary_shield = p->temporary_shield_time > 0.0f;
+	bool has_shield = p->shield_max > 0.0f || temporary_shield;
 	if (shield_bar->is_visible() != has_shield) {
 		shield_bar->set_visible(has_shield);
 	}
 	if (has_shield) {
-		shield_bar->set_max(p->shield_max);
-		shield_bar->set_value(p->shield);
+		if (temporary_shield) {
+			shield_bar->set_max(3.0);
+			shield_bar->set_value(p->temporary_shield_time);
+		} else {
+			shield_bar->set_max(p->shield_max);
+			shield_bar->set_value(p->shield);
+		}
 	}
 
 	// Impulso
 	float ready = 1.0f - clampf(p->dash_cd / Player::DASH_COOLDOWN, 0.0f, 1.0f);
 	dash_bar->set_value(ready);
 	dash_label->set_modulate(ready >= 1.0f ? Color(1, 1, 1, 1) : Color(1, 1, 1, 0.45f));
+	if (game->plasma_grenades != last_plasma_grenades) {
+		last_plasma_grenades = game->plasma_grenades;
+		plasma_grenade_label->set_text(vformat("GRANADAS DE PLASMA  %d  [X]", last_plasma_grenades));
+	}
+	update_breach_marker();
 
 	refresh_abilities();
 
@@ -295,6 +332,67 @@ void Hud::_process(double p_delta) {
 		float a = toast_time > 2.5f ? (2.7f - toast_time) / 0.2f : std::min(1.0f, toast_time / 0.5f);
 		toast_label->set_modulate(Color(1, 1, 1, clampf(a, 0.0f, 1.0f)));
 	}
+}
+
+void Hud::update_breach_marker() {
+	if (breach_marker == nullptr || breach_marker_label == nullptr) {
+		return;
+	}
+	if (!game->is_breach_marker_active() || game->camera == nullptr) {
+		breach_marker->set_visible(false);
+		breach_marker_label->set_visible(false);
+		return;
+	}
+
+	const Vector2 viewport_size = root->get_size();
+	if (viewport_size.x <= 0.0f || viewport_size.y <= 0.0f) {
+		breach_marker->set_visible(false);
+		breach_marker_label->set_visible(false);
+		return;
+	}
+
+	const Vector2 center = viewport_size * 0.5f;
+	const Vector3 target = game->get_breach_position() + Vector3(0, 1.2f, 0);
+	const bool behind = game->camera->is_position_behind(target);
+	const Vector2 projected = game->camera->unproject_position(target);
+	Vector2 direction = projected - center;
+	if (behind) {
+		direction = -direction;
+	}
+	if (direction.length_squared() < 0.001f) {
+		direction = Vector2(0, -1);
+	}
+
+	const float margin_x = 42.0f;
+	const float margin_y = 52.0f;
+	const bool on_screen = !behind &&
+			projected.x >= margin_x && projected.x <= viewport_size.x - margin_x &&
+			projected.y >= margin_y && projected.y <= viewport_size.y - margin_y;
+	Vector2 marker_position = projected;
+	if (!on_screen) {
+		float scale = 1000000.0f;
+		if (direction.x > 0.001f) {
+			scale = std::min(scale, (viewport_size.x - margin_x - center.x) / direction.x);
+		} else if (direction.x < -0.001f) {
+			scale = std::min(scale, (margin_x - center.x) / direction.x);
+		}
+		if (direction.y > 0.001f) {
+			scale = std::min(scale, (viewport_size.y - margin_y - center.y) / direction.y);
+		} else if (direction.y < -0.001f) {
+			scale = std::min(scale, (margin_y - center.y) / direction.y);
+		}
+		marker_position = center + direction * scale;
+	}
+
+	breach_marker->set_position(marker_position);
+	breach_marker->set_rotation(std::atan2(direction.y, direction.x) + PI * 0.5f);
+	breach_marker->set_visible(true);
+
+	Vector2 label_position = marker_position + Vector2(14, 8);
+	label_position.x = clampf(label_position.x, 8.0f, std::max(8.0f, viewport_size.x - 80.0f));
+	label_position.y = clampf(label_position.y, 8.0f, std::max(8.0f, viewport_size.y - 28.0f));
+	breach_marker_label->set_position(label_position);
+	breach_marker_label->set_visible(true);
 }
 
 void Hud::refresh_abilities() {
@@ -400,6 +498,196 @@ void Hud::show_pause(bool visible) {
 	}
 }
 
+void Hud::build_tutorial() {
+	tutorial_layer = memnew(Control);
+	full_rect(tutorial_layer, false);
+	tutorial_layer->set_visible(false);
+	root->add_child(tutorial_layer);
+
+	ColorRect *dim = memnew(ColorRect);
+	dim->set_color(Color(0, 0, 0, 0.82f));
+	full_rect(dim, false);
+	tutorial_layer->add_child(dim);
+
+	CenterContainer *center = memnew(CenterContainer);
+	full_rect(center, false);
+	tutorial_layer->add_child(center);
+
+	PanelContainer *panel = memnew(PanelContainer);
+	panel->set_custom_minimum_size(Vector2(760, 0));
+	center->add_child(panel);
+
+	VBoxContainer *content = memnew(VBoxContainer);
+	content->add_theme_constant_override("separation", 9);
+	panel->add_child(content);
+
+	content->add_child(ui::label("GUIA RAPIDA", 36, ui::AMBER, true));
+	content->add_child(ui::label("Sobrevive, consigue mejoras y derrota al jefe.", 17, ui::MUTED, true));
+
+	content->add_child(ui::label("CONTROLES", 19, Color(0.35f, 0.85f, 1.0f), true));
+	content->add_child(ui::label(
+			"WASD o flechas: moverte. Espacio/Shift: impulso con invulnerabilidad breve (recarga 2,5 s). "
+			"X: granada de plasma. El rifle dispara automaticamente al enemigo mas cercano.",
+			16, ui::MUTED, false));
+
+	content->add_child(ui::label("COMBATE Y MEJORAS", 19, Color(0.35f, 0.85f, 1.0f), true));
+	content->add_child(ui::label(
+			"Los enemigos dan XP y algunos sueltan nucleos. Al subir de nivel puedes elegir mejoras "
+			"de Armamento, Chasis o Sistemas; cuestan nucleos. Las granadas matan enemigos normales "
+			"(solo dejan 25% de XP y ningun nucleo), pero a elites y jefes les quitan la mitad de su "
+			"vida actual y los empujan. Empiezas con 3 granadas y ganas otra por cada jefe.",
+			16, ui::MUTED, false));
+
+	content->add_child(ui::label("JARRONES", 19, Color(0.35f, 0.85f, 1.0f), true));
+	content->add_child(ui::label(
+			"Quedate quieto a su lado durante 2 s para abrirlos. Dan curacion y XP, y a veces nucleos. "
+			"Hay un 20% de probabilidad de que aparezca un cristal-trampa: no lo toques; puede hacerte "
+			"10 de dano, ralentizarte o quitarte hasta 3 nucleos.",
+			16, ui::MUTED, false));
+
+	content->add_child(ui::label("BRECHA Y JEFE", 19, Color(0.35f, 0.85f, 1.0f), true));
+	content->add_child(ui::label(
+			"Al llegar a 1000 puntos se abre una brecha durante 15 s; el indicador te orienta si queda "
+			"fuera de pantalla. Vencer al jefe ofrece un objeto pasivo: puedes llevar hasta 3 equipados.",
+			16, ui::MUTED, false));
+
+	Button *start = ui::button("Empezar a jugar", 18, Vector2(260, 48));
+	start->set_name("TutorialContinue");
+	start->connect("pressed", callable_mp(this, &Hud::on_tutorial_continue));
+	content->add_child(start);
+}
+
+void Hud::show_tutorial() {
+	tutorial_layer->set_visible(true);
+	Button *start = Object::cast_to<Button>(tutorial_layer->find_child("TutorialContinue", true, false));
+	if (start != nullptr) {
+		start->grab_focus();
+	}
+}
+
+void Hud::hide_tutorial() {
+	tutorial_layer->set_visible(false);
+}
+
+void Hud::build_passive_reward() {
+	passive_reward_layer = memnew(Control);
+	full_rect(passive_reward_layer, false);
+	passive_reward_layer->set_visible(false);
+	root->add_child(passive_reward_layer);
+
+	ColorRect *dim = memnew(ColorRect);
+	dim->set_color(Color(0, 0, 0, 0.78f));
+	full_rect(dim, false);
+	passive_reward_layer->add_child(dim);
+
+	CenterContainer *center = memnew(CenterContainer);
+	full_rect(center, false);
+	passive_reward_layer->add_child(center);
+	PanelContainer *panel = memnew(PanelContainer);
+	panel->set_custom_minimum_size(Vector2(620, 0));
+	center->add_child(panel);
+	passive_reward_box = memnew(VBoxContainer);
+	passive_reward_box->add_theme_constant_override("separation", 12);
+	panel->add_child(passive_reward_box);
+}
+
+void Hud::show_passive_reward(int item_id) {
+	const PassiveItemDef *def = game->get_passive_item(item_id);
+	if (def == nullptr) {
+		UtilityFunctions::push_error(vformat("No se encontro el objeto pasivo desbloqueado: %d.", item_id));
+		return;
+	}
+	for (int i = passive_reward_box->get_child_count() - 1; i >= 0; i--) {
+		Node *child = passive_reward_box->get_child(i);
+		passive_reward_box->remove_child(child);
+		child->queue_free();
+	}
+
+	static const char *category_names[] = { "ATAQUE", "DEFENSA", "UTILIDAD" };
+	static const char *rarity_names[] = { "COMUN", "RARO", "EPICO" };
+	passive_reward_box->add_child(ui::label("OBJETO DESBLOQUEADO", 32, ui::AMBER, true));
+	passive_reward_box->add_child(ui::label(
+			vformat("%s - %s", rarity_names[def->rarity], category_names[def->category]),
+			16, ui::MUTED, true));
+	passive_reward_box->add_child(ui::label(String::utf8(def->name), 28, def->color, true));
+	passive_reward_box->add_child(ui::label(String::utf8(def->description), 19, Color(1, 1, 1), true));
+
+	const std::vector<PassiveItemStack> &inventory = game->get_passive_inventory();
+	passive_reward_box->add_child(ui::label(
+			vformat("Objetos equipados: %d / 3", int(inventory.size())), 16, ui::MUTED, true));
+
+	const PassiveItemStack *owned = nullptr;
+	for (const PassiveItemStack &stack : inventory) {
+		if (stack.item_id == item_id) {
+			owned = &stack;
+			break;
+		}
+	}
+	if (owned != nullptr && owned->stacks >= def->max_stacks) {
+		passive_reward_box->add_child(ui::label("Ya alcanzaste el maximo de acumulaciones de este objeto.", 16, ui::RED, true));
+	} else if (inventory.size() >= 3 && owned == nullptr) {
+		passive_reward_box->add_child(ui::label("Tienes 3 objetos equipados. Al aceptar, elige cual reemplazar.", 17, ui::MUTED, true));
+	} else {
+		passive_reward_box->add_child(ui::label("La partida esta pausada. Quieres equiparlo?", 18, ui::MUTED, true));
+	}
+
+	HBoxContainer *actions = memnew(HBoxContainer);
+	actions->set_alignment(BoxContainer::ALIGNMENT_CENTER);
+	actions->add_theme_constant_override("separation", 12);
+	passive_reward_box->add_child(actions);
+	Button *accept = ui::button(owned != nullptr ? "Anadir acumulacion" : "Equipar", 18, Vector2(220, 48));
+	accept->connect("pressed", callable_mp(this, &Hud::on_passive_reward_accept));
+	actions->add_child(accept);
+	Button *decline = ui::button("No equipar", 18, Vector2(180, 48));
+	decline->connect("pressed", callable_mp(this, &Hud::on_passive_reward_decline));
+	actions->add_child(decline);
+
+	passive_reward_layer->set_visible(true);
+	accept->grab_focus();
+}
+
+void Hud::show_passive_replacements(int item_id) {
+	const PassiveItemDef *reward = game->get_passive_item(item_id);
+	if (reward == nullptr) {
+		UtilityFunctions::push_error(vformat("No se encontro el objeto pasivo a equipar: %d.", item_id));
+		return;
+	}
+	for (int i = passive_reward_box->get_child_count() - 1; i >= 0; i--) {
+		Node *child = passive_reward_box->get_child(i);
+		passive_reward_box->remove_child(child);
+		child->queue_free();
+	}
+	passive_reward_box->add_child(ui::label("ELIGE UN OBJETO PARA REEMPLAZAR", 27, ui::AMBER, true));
+	passive_reward_box->add_child(ui::label(
+			vformat("Nuevo objeto: %s - %s", String::utf8(reward->name), String::utf8(reward->description)),
+			17, Color(1, 1, 1), true));
+
+	bool focused = false;
+	for (const PassiveItemStack &stack : game->get_passive_inventory()) {
+		const PassiveItemDef *def = game->get_passive_item(stack.item_id);
+		if (def == nullptr) {
+			continue;
+		}
+		Button *replace = ui::button(
+				vformat("Reemplazar %s x%d", String::utf8(def->name), stack.stacks),
+				17, Vector2(540, 46));
+		replace->connect("pressed",
+				callable_mp(this, &Hud::on_passive_replace_pressed).bind(stack.item_id));
+		passive_reward_box->add_child(replace);
+		if (!focused) {
+			replace->grab_focus();
+			focused = true;
+		}
+	}
+	Button *decline = ui::button("No equipar y continuar", 17, Vector2(300, 46));
+	decline->connect("pressed", callable_mp(this, &Hud::on_passive_reward_decline));
+	passive_reward_box->add_child(decline);
+}
+
+void Hud::hide_passive_reward() {
+	passive_reward_layer->set_visible(false);
+}
+
 void Hud::on_resume_pressed() {
 	if (game->state == Game::PAUSED) {
 		game->toggle_pause();
@@ -410,15 +698,44 @@ void Hud::on_menu_pressed() {
 	game->quit_to_menu();
 }
 
+void Hud::on_tutorial_continue() {
+	game->dismiss_tutorial();
+}
+
+void Hud::on_passive_reward_accept() {
+	game->accept_passive_reward();
+}
+
+void Hud::on_passive_reward_decline() {
+	game->decline_passive_reward();
+}
+
+void Hud::on_passive_replace_pressed(int item_id) {
+	game->replace_passive_reward(item_id);
+}
+
 // ---------------------------------------------------------------- teclado
 void Hud::_unhandled_input(const Ref<InputEvent> &event) {
 	if (game == nullptr) {
 		return;
 	}
-	if (event->is_action_pressed("pause") &&
-			(game->state == Game::PLAYING || game->state == Game::BOSS || game->state == Game::PAUSED)) {
-		game->toggle_pause();
-		get_viewport()->set_input_as_handled();
+	if (event->is_action_pressed("pause")) {
+		if (game->state == Game::TUTORIAL) {
+			game->dismiss_tutorial();
+			get_viewport()->set_input_as_handled();
+			return;
+		}
+		if (game->state == Game::PLAYING || game->state == Game::BOSS || game->state == Game::PAUSED) {
+			game->toggle_pause();
+			get_viewport()->set_input_as_handled();
+			return;
+		}
+	}
+	if (game->state == Game::TUTORIAL) {
+		if (event->is_action_pressed("ui_accept")) {
+			game->dismiss_tutorial();
+			get_viewport()->set_input_as_handled();
+		}
 		return;
 	}
 	if (game->state == Game::LEVELUP) {

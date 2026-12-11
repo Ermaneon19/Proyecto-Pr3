@@ -171,6 +171,14 @@ struct EnemyShot {
 	godot::Vector3 vel;
 	float damage = 8.0f;
 	float life = 4.0f;
+	bool boss_shot = false;
+};
+
+enum PickupHazard {
+	PH_NONE,
+	PH_DAMAGE,
+	PH_SLOW,
+	PH_CORE_LOSS,
 };
 
 struct Pickup {
@@ -182,6 +190,7 @@ struct Pickup {
 	bool heal = false;
 	bool item = false;
 	bool attracted = false;
+	PickupHazard hazard = PH_NONE;
 	int item_id = -1;
 };
 
@@ -190,6 +199,7 @@ enum PickupKind {
 	PK_CORE,
 	PK_HEAL,
 	PK_ITEM,
+	PK_HAZARD,
 };
 
 enum PassiveCategory {
@@ -232,13 +242,13 @@ struct PassiveItemDef {
 struct PassiveItemStack {
 	int item_id = -1;
 	int stacks = 0;
+	float applied_value = 0.0f;
 };
 
-// Jarron rompible: al golpearlo suelta botiquines.
+// Jarron de curacion que se abre al interactuar junto a el.
 struct Jar {
 	godot::Vector3 pos;
-	float hp = 2.0f; // golpes que aguanta
-	float flash = 0.0f;
+	float open_progress = 0.0f;
 	float age = 0.0f;
 	int id = 0;
 };
@@ -277,7 +287,9 @@ public:
 		LEVELUP,
 		PAUSED,
 		BOSS,
+		PASSIVE_REWARD,
 		DEAD,
+		TUTORIAL,
 	};
 
 	static const UpgradeDef UPGRADES[U_COUNT];
@@ -300,6 +312,8 @@ public:
 	float xp = 0.0f;
 	float xp_next = 4.0f;
 	float run_cores = 0.0f;
+	int plasma_grenades = 3;
+	float player_slow_time = 0.0f;
 	int taken[U_COUNT] = {};
 	int skill_levels[S_COUNT] = {};
 	std::vector<int> skill_options;
@@ -312,6 +326,10 @@ public:
 	int enemy_count() const { return int(enemies.size()); }
 	int rifle_level() const;
 	int available_cores() const;
+	bool is_breach_marker_active() const {
+		return breach_open && state != BOSS && state != PASSIVE_REWARD && state != DEAD;
+	}
+	godot::Vector3 get_breach_position() const { return breach_pos; }
 	bool skill_unlocked(int id) const;
 	bool skill_branch_closed(int id) const;
 	const Designar::MTreeNode<int> *get_skill_tree() const { return skill_tree_root; }
@@ -324,6 +342,10 @@ public:
 	void skip_levelup();
 	void toggle_pause();
 	void quit_to_menu();
+	void accept_passive_reward();
+	void decline_passive_reward();
+	void replace_passive_reward(int item_id);
+	void dismiss_tutorial();
 
 protected:
 	static void _bind_methods() {}
@@ -348,6 +370,8 @@ private:
 	int next_enemy_id = 1;
 	int next_jar_id = 1;
 	float jar_timer = 0.0f;
+	godot::Vector3 jar_player_position;
+	bool jar_player_position_initialized = false;
 
 	// Modo demo para pruebas (variable de entorno CC_AUTOPLAY): el soldado camina
 	// solo y elige mejoras automaticamente. Con CC_AUTOPLAY=god ademas no recibe dano.
@@ -364,6 +388,7 @@ private:
 	Designar::HashMap<int, PassiveItemDef> passive_catalog;
 	Designar::HashMap<int, size_t> passive_inventory_index;
 	std::vector<PassiveItemStack> passive_inventory;
+	int pending_passive_item_id = -1;
 
 	static constexpr float BOSS_ARENA_HALF_EXTENT = 20.0f;
 	static constexpr float BOSS_ARENA_WALL_HEIGHT = 4.0f;
@@ -380,6 +405,7 @@ private:
 	bool boss_defeated = false;
 	bool boss_failed = false;
 	godot::Vector3 breach_pos;
+	float breach_time_remaining = 0.0f;
 	godot::Vector3 arena_return_pos;
 	godot::Vector3 boss_arena_pos;
 
@@ -424,10 +450,16 @@ private:
 	void unlock_enemy_variants();
 	int choose_enemy_variant();
 	int choose_passive_item();
-	void apply_passive_item(int id);
-	void update_breach();
+	bool equip_passive_item(int id);
+	float apply_passive_item(int id);
+	void remove_passive_item(const PassiveItemStack &stack);
+	void finish_passive_reward();
+	void return_from_boss(bool victory);
+	void update_breach(float delta);
 	void enter_breach();
 	void finish_boss(bool won);
+	void use_plasma_grenade();
+	void update_boss_hazards(float delta);
 	void render_boss_arena();
 	void render_breach();
 
@@ -443,8 +475,7 @@ private:
 	void update_strikes(float delta);
 	void update_jars(float delta);
 	void spawn_jar(float min_dist, float max_dist);
-	void hit_jar(int index);
-	void damage_jars(const godot::Vector3 &pos, float radius);
+	bool open_jar(int index);
 	void update_fx(float delta);
 	void update_damage_labels(float delta);
 	void update_music();
@@ -453,8 +484,8 @@ private:
 	void render_enemy(const Enemy &e);
 
 	void spawn_enemy(bool elite, float minutes, bool boss = false);
-	void damage_enemy(int index, float amount, bool crit = false);
-	void spawn_pickup(const godot::Vector3 &pos, int kind, float value, int item_id = -1);
+	void damage_enemy(int index, float amount, bool crit = false, float xp_multiplier = 1.0f, bool allow_core_drop = true);
+	void spawn_pickup(const godot::Vector3 &pos, int kind, float value, int item_id = -1, PickupHazard hazard = PH_NONE);
 	void collect(const Pickup &p);
 	void open_levelup();
 	void on_player_died();
