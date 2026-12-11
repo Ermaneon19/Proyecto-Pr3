@@ -809,7 +809,14 @@ void Game::_ready() {
 	state = autoplay ? PLAYING : TUTORIAL;
 	get_tree()->set_pause(!autoplay);
 	if (!autoplay) {
-		hud->show_tutorial();
+		if (OS::get_singleton()->get_environment("CC_PREVIEW_LEVELUP") == "1") {
+			level = 2;
+			run_cores = 2.0f;
+			pending_levels = 1;
+			open_levelup();
+		} else {
+			hud->show_tutorial();
+		}
 	}
 	AudioManager::play_music(this, MUSIC_AMBIENT);
 }

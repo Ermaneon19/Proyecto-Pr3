@@ -64,6 +64,10 @@ private:
 	godot::VBoxContainer *levelup_box = nullptr;
 	std::vector<godot::Button *> skill_buttons;
 	godot::Button *purchase_skill_button = nullptr;
+	godot::Control *levelup_stats_panel = nullptr;
+	godot::Control *levelup_hdr_canvas = nullptr;
+	godot::Label *levelup_stats_label = nullptr;
+	godot::Label *levelup_hint_label = nullptr;
 	int selected_skill_id = -1;
 	godot::Control *pause_layer = nullptr;
 	godot::Control *passive_reward_layer = nullptr;
@@ -90,10 +94,14 @@ private:
 	void build_tutorial();
 	void refresh_abilities();
 	void refresh_skill_selection();
+	void refresh_levelup_stats();
 
 	void on_skill_node_pressed(int skill_id);
+	void on_skill_node_focused(int skill_id);
 	void on_purchase_skill_pressed();
 	void on_finish_levelup_pressed();
+	void on_toggle_levelup_stats();
+	void on_show_skill_prerequisite();
 	void on_resume_pressed();
 	void on_menu_pressed();
 	void on_tutorial_continue();

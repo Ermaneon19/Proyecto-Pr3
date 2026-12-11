@@ -2,6 +2,7 @@
 #include "audio_manager.h"
 #include "game.h"
 #include "hud.h"
+#include "menu_art.h"
 #include "player.h"
 #include "screens.h"
 
@@ -19,6 +20,11 @@ static void initialize_codigo_critico(ModuleInitializationLevel p_level) {
 	GDREGISTER_CLASS(cc::AudioManager);
 	GDREGISTER_CLASS(cc::Player);
 	GDREGISTER_CLASS(cc::Hud);
+	GDREGISTER_CLASS(cc::MenuIcon);
+	GDREGISTER_CLASS(cc::MenuFrame);
+	GDREGISTER_CLASS(cc::SkillNodeButton);
+	GDREGISTER_CLASS(cc::SkillTreeCanvas);
+	GDREGISTER_CLASS(cc::LevelUpHeaderCanvas);
 	GDREGISTER_CLASS(cc::Game);
 	GDREGISTER_ABSTRACT_CLASS(cc::ScreenBase);
 	GDREGISTER_CLASS(cc::MainMenu);
