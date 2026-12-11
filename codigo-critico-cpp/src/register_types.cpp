@@ -4,6 +4,7 @@
 #include "hud.h"
 #include "player.h"
 #include "screens.h"
+#include "skill_tree_ui.h"
 
 #include <gdextension_interface.h>
 #include <godot_cpp/core/class_db.hpp>
@@ -17,6 +18,7 @@ static void initialize_codigo_critico(ModuleInitializationLevel p_level) {
 		return;
 	}
 	GDREGISTER_CLASS(cc::AudioManager);
+	GDREGISTER_CLASS(cc::SkillTreeCanvas);
 	GDREGISTER_CLASS(cc::Player);
 	GDREGISTER_CLASS(cc::Hud);
 	GDREGISTER_CLASS(cc::Game);

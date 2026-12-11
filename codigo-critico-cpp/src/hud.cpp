@@ -4,6 +4,7 @@
 #include "game_data.h"
 #include "mesh_util.h"
 #include "player.h"
+#include "skill_tree_ui.h"
 #include "ui_util.h"
 #include "util.h"
 
@@ -336,197 +337,24 @@ void Hud::build_levelup() {
 	levelup_layer->set_visible(false);
 	root->add_child(levelup_layer);
 
-	ColorRect *dim = memnew(ColorRect);
-	dim->set_color(Color(0, 0, 0, 0.6f));
-	full_rect(dim, false);
-	levelup_layer->add_child(dim);
-
-	CenterContainer *center = memnew(CenterContainer);
-	full_rect(center, false);
-	levelup_layer->add_child(center);
-	PanelContainer *panel = memnew(PanelContainer);
-	panel->set_custom_minimum_size(Vector2(1200, 0));
-	center->add_child(panel);
-	levelup_box = memnew(VBoxContainer);
-	levelup_box->add_theme_constant_override("separation", 8);
-	panel->add_child(levelup_box);
+	skill_canvas = memnew(SkillTreeCanvas);
+	skill_canvas->game = game;
+	full_rect(skill_canvas, false);
+	levelup_layer->add_child(skill_canvas);
 }
 
 void Hud::show_levelup() {
-	for (int i = levelup_box->get_child_count() - 1; i >= 0; i--) {
-		Node *c = levelup_box->get_child(i);
-		levelup_box->remove_child(c);
-		c->queue_free();
-	}
-	std::fill(std::begin(skill_trees), std::end(skill_trees), nullptr);
-	skill_tree_items.assign(S_COUNT, nullptr);
-	selected_skill_id = -1;
-	levelup_box->add_child(ui::label("SUBISTE DE NIVEL!", 34, ui::AMBER, true));
-	levelup_box->add_child(ui::label(
-			vformat("Nivel %d - sigue el arbol de cada area; disponibles: %d nucleos", game->level, game->available_cores()),
-			15, ui::MUTED, true));
-	static const char *category_names[] = { "ARMAMENTO", "CHASIS", "SISTEMAS" };
-	levelup_box->add_child(ui::label(
-			"Verde: adquirida | Dorado: disponible (muestra costo) | Gris: bloqueada | Rojo: rama cerrada",
-			16, ui::MUTED, true));
-
-	HBoxContainer *trees_row = memnew(HBoxContainer);
-	trees_row->add_theme_constant_override("separation", 10);
-	levelup_box->add_child(trees_row);
-
-	const Designar::MTreeNode<int> *category_node = game->get_skill_tree()->get_first_child();
-	for (int category_index = 0; category_index < 3 && category_node != nullptr;
-			category_index++, category_node = category_node->get_right_sibling()) {
-		VBoxContainer *column = memnew(VBoxContainer);
-		column->set_custom_minimum_size(Vector2(365, 0));
-		column->add_theme_constant_override("separation", 4);
-		column->add_child(ui::label(category_names[category_index], 20, ui::CYAN, true));
-
-		Tree *tree = memnew(Tree);
-		skill_trees[category_index] = tree;
-		tree->set_hide_root(true);
-		tree->set_columns(1);
-		tree->set_column_expand(0, true);
-		tree->set_custom_minimum_size(Vector2(365, 420));
-		tree->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-		tree->set_v_size_flags(Control::SIZE_EXPAND_FILL);
-		tree->add_theme_font_size_override("font_size", 15);
-		tree->set_allow_reselect(true);
-		tree->connect("item_selected", callable_mp(this, &Hud::on_skill_tree_selected).bind(category_index));
-		TreeItem *hidden_root = tree->create_item();
-		populate_skill_tree(tree, hidden_root, category_node);
-		column->add_child(tree);
-		trees_row->add_child(column);
-	}
-
-	HBoxContainer *actions = memnew(HBoxContainer);
-	actions->set_alignment(BoxContainer::ALIGNMENT_CENTER);
-	actions->add_theme_constant_override("separation", 12);
-	levelup_box->add_child(actions);
-	purchase_skill_button = ui::button("Comprar mejora", 18, Vector2(280, 46));
-	purchase_skill_button->set_disabled(true);
-	purchase_skill_button->connect("pressed", callable_mp(this, &Hud::on_purchase_skill_pressed));
-	actions->add_child(purchase_skill_button);
-
-	Button *finish = ui::button("Terminar compras", 16, Vector2(230, 46));
-	finish->connect("pressed", callable_mp(this, &Hud::on_finish_levelup_pressed));
-	actions->add_child(finish);
-
-	if (!game->skill_options.empty()) {
-		selected_skill_id = game->skill_options.front();
-		const SkillCategory category = Game::SKILLS[selected_skill_id].category;
-		TreeItem *item = skill_tree_items[selected_skill_id];
-		if (item != nullptr && skill_trees[category] != nullptr) {
-			skill_trees[category]->set_selected(item, 0);
-		}
-		refresh_skill_selection();
-	}
-	if (!purchase_skill_button->is_disabled()) {
-		purchase_skill_button->grab_focus();
-	} else {
-		finish->grab_focus();
+	if (skill_canvas != nullptr) {
+		skill_canvas->game = game;
 	}
 	levelup_layer->set_visible(true);
-}
-
-void Hud::populate_skill_tree(Tree *tree, TreeItem *parent_item, const Designar::MTreeNode<int> *source) {
-	for (const Designar::MTreeNode<int> *child = source->get_first_child(); child != nullptr;
-			child = child->get_right_sibling()) {
-		const int id = child->get_key();
-		if (id < 0 || id >= S_COUNT) {
-			continue;
-		}
-		const SkillDef &def = Game::SKILLS[id];
-		const int level = game->skill_levels[id];
-		const bool unlocked = game->skill_unlocked(id);
-		const bool complete = level >= def.max;
-		const bool selectable = unlocked && !complete;
-		int option_index = -1;
-		for (int i = 0; i < int(game->skill_options.size()); i++) {
-			if (game->skill_options[i] == id) {
-				option_index = i;
-				break;
-			}
-		}
-
-		String status;
-		Color color(0.55f, 0.58f, 0.64f);
-		if (complete) {
-			status = vformat("[Nv %d/%d]", level, def.max);
-			color = Color(0.42f, 0.9f, 0.58f);
-		} else if (selectable) {
-			status = level > 0
-					? vformat("[Nv %d/%d - %d N]", level, def.max, def.cost)
-					: vformat("[DISP. - %d N]", def.cost);
-			color = level > 0 ? Color(0.42f, 0.9f, 0.58f) : ui::AMBER;
-		} else if (game->skill_branch_closed(id)) {
-			status = "[RAMA CERRADA]";
-			color = ui::RED;
-		} else {
-			status = "[BLOQUEADA]";
-		}
-
-		String key_hint = option_index >= 0 && option_index < 9
-				? String::num_int64(option_index + 1) + ") "
-				: String();
-		TreeItem *item = tree->create_item(parent_item);
-		item->set_metadata(0, id);
-		item->set_text(0, key_hint + String::utf8(def.title) + " " + status);
-		item->set_tooltip_text(0, vformat("Nombre: %s\nEfecto: %s\nPrecio: %d nucleos\nNivel: %d/%d",
-				String::utf8(def.title), String::utf8(def.desc), def.cost, level, def.max));
-		item->set_custom_color(0, color);
-		item->set_selectable(0, selectable);
-		item->set_collapsed(false);
-		skill_tree_items[id] = item;
-		populate_skill_tree(tree, item, child);
-	}
-}
-
-void Hud::refresh_skill_selection() {
-	if (purchase_skill_button == nullptr ||
-			selected_skill_id < 0 || selected_skill_id >= S_COUNT) {
-		return;
-	}
-	const SkillDef &def = Game::SKILLS[selected_skill_id];
-	const int level = game->skill_levels[selected_skill_id];
-	const bool unlocked = game->skill_unlocked(selected_skill_id);
-	const bool complete = level >= def.max;
-	purchase_skill_button->set_disabled(!unlocked || complete || game->available_cores() < def.cost);
-	if (complete) {
-		purchase_skill_button->set_text("Mejora completada");
-	} else if (game->available_cores() < def.cost) {
-		purchase_skill_button->set_text(vformat("Faltan %d nucleos", def.cost - game->available_cores()));
-	} else {
-		purchase_skill_button->set_text(vformat("Comprar - %d nucleos", def.cost));
+	if (skill_canvas != nullptr) {
+		skill_canvas->open_and_refresh();
 	}
 }
 
 void Hud::hide_levelup() {
 	levelup_layer->set_visible(false);
-}
-
-void Hud::on_skill_tree_selected(int category_index) {
-	if (category_index < 0 || category_index >= 3 || skill_trees[category_index] == nullptr) {
-		return;
-	}
-	TreeItem *item = skill_trees[category_index]->get_selected();
-	if (item != nullptr) {
-		selected_skill_id = int(item->get_metadata(0));
-		refresh_skill_selection();
-	}
-}
-
-void Hud::on_purchase_skill_pressed() {
-	for (int i = 0; i < int(game->skill_options.size()); i++) {
-		if (game->skill_options[i] == selected_skill_id) {
-			game->choose_skill(i);
-			return;
-		}
-	}
-}
-
-void Hud::on_finish_levelup_pressed() {
-	game->skip_levelup();
 }
 
 // ---------------------------------------------------------------- pausa
@@ -587,11 +415,10 @@ void Hud::_unhandled_input(const Ref<InputEvent> &event) {
 	if (game == nullptr) {
 		return;
 	}
-	if (event->is_action_pressed("pause")) {
-		if (game->state == Game::PLAYING || game->state == Game::BOSS || game->state == Game::PAUSED) {
-			game->toggle_pause();
-			get_viewport()->set_input_as_handled();
-		}
+	if (event->is_action_pressed("pause") &&
+			(game->state == Game::PLAYING || game->state == Game::BOSS || game->state == Game::PAUSED)) {
+		game->toggle_pause();
+		get_viewport()->set_input_as_handled();
 		return;
 	}
 	if (game->state == Game::LEVELUP) {
@@ -607,7 +434,11 @@ void Hud::_unhandled_input(const Ref<InputEvent> &event) {
 			if (index >= 0 && index < int(game->skill_options.size())) {
 				get_viewport()->set_input_as_handled();
 				game->choose_skill(index);
+				return;
 			}
+		}
+		if (skill_canvas != nullptr && skill_canvas->handle_key_shortcut(event)) {
+			get_viewport()->set_input_as_handled();
 		}
 	}
 }
